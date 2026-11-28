@@ -1,0 +1,182 @@
+[
+ {
+  "id": 1,
+  "type": "Thành ngữ",
+  "question": "What is meant by the idiomatic expression \"To feel under the weather\"?\nA. To feel excited.\nB. To not feel well.\nC. To not feel sad.\nD. To feel light.",
+  "answer": "B"
+ },
+ {
+  "id": 2,
+  "type": "Thành ngữ",
+  "question": "\"It's raining cats and dogs\" means:\nA. Animals are falling from the sky.\nB. It is raining very heavily.\nC. The weather is sunny.\nD. Pets are playing outside.",
+  "answer": "B"
+ },
+ {
+  "id": 3,
+  "type": "Thành ngữ",
+  "question": "If something is \"a piece of cake\", it is:\nA. very easy\nB. very expensive\nC. delicious\nD. impossible",
+  "answer": "A"
+ },
+ {
+  "id": 4,
+  "type": "Ngữ pháp – thì",
+  "question": "She ______ to school every day.\nA. go\nB. goes\nC. going\nD. gone",
+  "answer": "B"
+ },
+ {
+  "id": 5,
+  "type": "Ngữ pháp – thì",
+  "question": "By the time we arrived, the film ______.\nA. has already started\nB. had already started\nC. already starts\nD. is already starting",
+  "answer": "B"
+ },
+ {
+  "id": 6,
+  "type": "Ngữ pháp – câu điều kiện",
+  "question": "If I ______ you, I would accept the offer.\nA. am\nB. was being\nC. were\nD. will be",
+  "answer": "C"
+ },
+ {
+  "id": 7,
+  "type": "Ngữ pháp – bị động",
+  "question": "The new bridge ______ next year.\nA. will build\nB. will be built\nC. is building\nD. builds",
+  "answer": "B"
+ },
+ {
+  "id": 8,
+  "type": "Ngữ pháp – giới từ",
+  "question": "She is interested ______ learning Japanese.\nA. on\nB. at\nC. in\nD. for",
+  "answer": "C"
+ },
+ {
+  "id": 9,
+  "type": "Ngữ pháp – mạo từ",
+  "question": "He is ______ honest man.\nA. a\nB. an\nC. the\nD. (no article)",
+  "answer": "B"
+ },
+ {
+  "id": 10,
+  "type": "Ngữ pháp – so sánh",
+  "question": "This is ______ book I have ever read.\nA. the most interesting\nB. more interesting\nC. most interesting\nD. the more interesting",
+  "answer": "A"
+ },
+ {
+  "id": 11,
+  "type": "Ngữ pháp – mệnh đề quan hệ",
+  "question": "The woman ______ lives next door is a doctor.\nA. which\nB. who\nC. whom\nD. whose",
+  "answer": "B"
+ },
+ {
+  "id": 12,
+  "type": "Ngữ pháp – danh động từ",
+  "question": "I enjoy ______ books in my free time.\nA. read\nB. to read\nC. reading\nD. reads",
+  "answer": "C"
+ },
+ {
+  "id": 13,
+  "type": "Từ đồng nghĩa",
+  "question": "Choose the word CLOSEST in meaning to the underlined word: She was very HAPPY with the result.\nA. sad\nB. pleased\nC. angry\nD. tired",
+  "answer": "B"
+ },
+ {
+  "id": 14,
+  "type": "Từ trái nghĩa",
+  "question": "Choose the word OPPOSITE in meaning to the underlined word: The task was very DIFFICULT.\nA. hard\nB. complex\nC. easy\nD. tough",
+  "answer": "C"
+ },
+ {
+  "id": 15,
+  "type": "Từ vựng",
+  "question": "A person who designs buildings is called an ______.\nA. engineer\nB. architect\nC. electrician\nD. accountant",
+  "answer": "B"
+ },
+ {
+  "id": 16,
+  "type": "Cụm động từ",
+  "question": "Please ______ the lights when you leave the room.\nA. turn off\nB. turn up\nC. turn into\nD. turn over",
+  "answer": "A"
+ },
+ {
+  "id": 17,
+  "type": "Ngữ âm – trọng âm",
+  "question": "Choose the word whose main stress is placed differently from the others.\nA. table\nB. happy\nC. teacher\nD. begin",
+  "answer": "D"
+ },
+ {
+  "id": 18,
+  "type": "Ngữ âm – phát âm",
+  "question": "Choose the word whose underlined part (the letters \"ed\") is pronounced differently: \nA. wanted\nB. needed\nC. decided\nD. played",
+  "answer": "D"
+ },
+ {
+  "id": 19,
+  "type": "Âm vị học",
+  "question": "Which of the following sounds is a voiceless consonant?\nA. /b/\nB. /d/\nC. /p/\nD. /g/",
+  "answer": "C"
+ },
+ {
+  "id": 20,
+  "type": "Hình thái học",
+  "question": "In the word \"unhappiness\", how many morphemes are there?\nA. 1\nB. 2\nC. 3\nD. 4",
+  "answer": "C"
+ },
+ {
+  "id": 21,
+  "type": "Hình thái học",
+  "question": "Which of the following is a bound morpheme?\nA. book\nB. -ness\nC. run\nD. happy",
+  "answer": "B"
+ },
+ {
+  "id": 22,
+  "type": "Cú pháp học",
+  "question": "In the sentence \"The cat chased the mouse\", what is the subject?\nA. chased\nB. the mouse\nC. the cat\nD. the",
+  "answer": "C"
+ },
+ {
+  "id": 23,
+  "type": "Ngữ nghĩa học",
+  "question": "The words \"big\" and \"large\" are examples of:\nA. antonyms\nB. synonyms\nC. homonyms\nD. hyponyms",
+  "answer": "B"
+ },
+ {
+  "id": 24,
+  "type": "Ngữ nghĩa học",
+  "question": "\"Rose\" is a ______ of \"flower\".\nA. synonym\nB. antonym\nC. hyponym\nD. hypernym",
+  "answer": "C"
+ },
+ {
+  "id": 25,
+  "type": "True/False",
+  "question": "True or False: The past participle of \"go\" is \"went\".",
+  "answer": "False"
+ },
+ {
+  "id": 26,
+  "type": "Tìm lỗi sai",
+  "question": "Find the mistake: \"He don't (A) like (B) coffee in (C) the morning (D).\"\nA. don't\nB. like\nC. in\nD. the morning",
+  "answer": "A"
+ },
+ {
+  "id": 27,
+  "type": "Đọc hiểu",
+  "question": "Read the passage and answer: \"Tom wakes up at 6 a.m. every day. He has breakfast at 6:30 and leaves for work at 7.\" What time does Tom leave for work?\nA. 6 a.m.\nB. 6:30 a.m.\nC. 7 a.m.\nD. 7:30 a.m.",
+  "answer": "C"
+ },
+ {
+  "id": 28,
+  "type": "Điền từ",
+  "question": "Fill in the blank: Water ______ at 100 degrees Celsius.\nA. boil\nB. boils\nC. is boiling\nD. boiled",
+  "answer": "B"
+ },
+ {
+  "id": 29,
+  "type": "Biến đổi từ",
+  "question": "Use the correct form of the word in brackets: Her ______ (kind) made everyone feel welcome.",
+  "answer": "kindness"
+ },
+ {
+  "id": 30,
+  "type": "Viết lại câu",
+  "question": "Choose the sentence closest in meaning: \"I haven't seen him for three years.\"\nA. I last saw him three years ago.\nB. I saw him three years.\nC. I have seen him three years ago.\nD. I didn't see him three years ago.",
+  "answer": "A"
+ }
+]
