@@ -471,7 +471,7 @@ async function openModels() {
       <div class="row"><span class="tile sm" style="background:var(--grad-ai)">${icon('chip')}</span><div style="flex:1"><b>${m.name}</b><div class="muted" style="font-size:.82rem">Tải ~${m.downloadGB} GB • cần ~${m.vramGB} GB bộ nhớ đồ họa</div></div></div>
       <p style="margin:8px 0">${m.note}</p>
       <div>${m.key === 'qwen3-1.7b' ? '<span class="tag ok">Đề xuất cho iPhone</span>' : ''}${active ? '<span class="tag ok">Đang chọn</span>' : ''}${cached ? '<span class="tag">Đã tải</span>' : ''}${m.key === 'qwen3-4b' ? '<span class="tag warn">Thử nghiệm</span>' : ''}</div>
-      <div id="prog-${m.key}"></div>
+      <div data-prog="${m.key}"></div>
       <div class="actions" style="margin-top:10px">
         ${cached ? '' : `<button class="btn" data-dl="${m.key}">${icon('download')}Tải về (~${m.downloadGB} GB)</button>`}
         ${cached && !active ? `<button class="btn" data-use="${m.key}">Dùng mô hình này</button>` : ''}
@@ -487,7 +487,7 @@ async function openModels() {
     <p class="muted" style="font-size:.82rem">Mô hình được lưu trong bộ nhớ của Safari/web app. Chỉ một mô hình được nạp vào bộ nhớ tại một thời điểm và tự giải phóng sau 3 phút không dùng. Nếu xóa dữ liệu trang web của Safari, mô hình sẽ phải tải lại.</p>`;
   body.querySelectorAll('[data-dl]').forEach((b) => b.onclick = async () => {
     const m = E.MODELS.find((x) => x.key === b.dataset.dl);
-    const pe = $('#prog-' + m.key);
+    const pe = body.querySelector(`[data-prog="${m.key}"]`);
     if (!g.ok) { pe.innerHTML = `<div class="notice err">${icon('warn')}<div>${esc(g.reason)}</div></div>`; return; }
     S.settings.model = m.key; S.saveSettings();
     body.querySelectorAll('button').forEach((x) => x.disabled = true);
@@ -590,6 +590,8 @@ async function openSelfTest() {
 }
 
 // ---------------- Khởi động ----------------
+window.addEventListener('error', (e) => toast('Lỗi: ' + (e.message || 'không rõ')));
+window.addEventListener('unhandledrejection', (e) => toast('Lỗi: ' + ((e.reason && e.reason.message) || e.reason || 'không rõ')));
 applySettings();
 renderTabbar();
 render();

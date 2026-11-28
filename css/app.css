@@ -14,6 +14,7 @@
 html { font-size: calc(16px * var(--fs)); }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; line-height: 1.45; -webkit-text-size-adjust: 100%; }
 svg.ic { width: 1.4em; height: 1.4em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+button, a, input, textarea { touch-action: manipulation; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 textarea, input { font: inherit; color: var(--text); }
 
