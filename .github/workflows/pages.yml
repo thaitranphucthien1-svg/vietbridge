@@ -25,7 +25,7 @@ jobs:
       - name: Tải thư viện chạy trên máy
         run: bash scripts/vendor.sh
       - name: Đánh số phiên bản bộ nhớ đệm
-        run: sed -i "s/__BUILD__/${GITHUB_SHA::8}/" sw.js
+        run: sed -i "s/__BUILD__/${GITHUB_SHA::7}/" sw.js js/app.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .

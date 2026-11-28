@@ -434,7 +434,7 @@ function renderMe() {
     <p class="muted" style="font-weight:800;font-size:.8rem;letter-spacing:.8px">DỮ LIỆU & QUYỀN RIÊNG TƯ</p>
     <div class="card" style="padding:0">${item('mHist', 'clock', 'Lịch sử & bài yêu thích', 'Tìm kiếm, xem lại, xóa')}${item('mClear', 'trash', 'Xóa toàn bộ dữ liệu', 'Lịch sử, yêu thích, bộ nhớ đệm')}</div>
     <p class="muted" style="font-size:.82rem">Mọi nội dung dịch và giải bài được xử lý trên điện thoại, không gửi lên máy chủ. Không quảng cáo, không theo dõi, không cần tài khoản. Internet chỉ dùng khi bạn đồng ý tải mô hình và bộ nhận diện chữ (1 lần).</p>
-    <div class="card"><b>VietBridge AI V1.0</b><div class="muted" style="font-size:.88rem">Tác giả: ThS. BS. Thái Trần Phúc Thiện<br>AI: Qwen3 (Apache-2.0) chạy bằng WebLLM/WebGPU • OCR: Tesseract (chạy trên máy)</div></div>
+    <div class="card"><b>VietBridge AI V1.0</b> <span class="tag">bản __BUILD__</span><div class="muted" style="font-size:.88rem">Tác giả: ThS. BS. Thái Trần Phúc Thiện<br>AI: Qwen3 (Apache-2.0) chạy bằng WebLLM/WebGPU • OCR: Tesseract (chạy trên máy)</div></div>
   </div>`;
   view.querySelectorAll('[data-set]').forEach((g) => g.querySelectorAll('button').forEach((b) => b.onclick = () => {
     S.settings[g.dataset.set] = b.dataset.v; S.saveSettings(); applySettings();
@@ -482,7 +482,7 @@ async function openModels() {
       <b>WebGPU</b><span>${g.ok ? 'Có' + (g.f16 ? ' (hỗ trợ f16)' : ' (f32)') : 'Không — ' + esc(g.reason)}</span>
       ${est ? `<b>Bộ nhớ trình duyệt</b><span>đã dùng ${(est.usage / 1e9).toFixed(2)} GB / cho phép ~${(est.quota / 1e9).toFixed(1)} GB</span>` : ''}
       <b>Nhân CPU</b><span>${navigator.hardwareConcurrency || '?'}</span>
-      <b>Ngữ cảnh</b><span>4096 token</span></div></div>
+      <b>Ngữ cảnh</b><span>4096 token</span><b>Phiên bản app</b><span>__BUILD__</span></div></div>
     ${cards.join('')}
     <p class="muted" style="font-size:.82rem">Mô hình được lưu trong bộ nhớ của Safari/web app. Chỉ một mô hình được nạp vào bộ nhớ tại một thời điểm và tự giải phóng sau 3 phút không dùng. Nếu xóa dữ liệu trang web của Safari, mô hình sẽ phải tải lại.</p>`;
   body.querySelectorAll('[data-dl]').forEach((b) => b.onclick = async () => {
@@ -594,5 +594,11 @@ applySettings();
 renderTabbar();
 render();
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => { /* bỏ qua */ });
+  // Tự nhận bản mới: khi có Service Worker mới thì tải lại trang một lần
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => {
+    r.update();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); });
+  }).catch(() => { /* bỏ qua */ });
 }

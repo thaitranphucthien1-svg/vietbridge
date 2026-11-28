@@ -15,6 +15,8 @@ let worker = null;
 let loadedId = null;
 let hasF16 = null;
 let idleTimer = null;
+let noWorker = (() => { try { return localStorage.getItem('vb_noworker') === '1'; } catch { return false; } })();
+export let mode = null;
 export let busy = false;
 
 export async function gpuInfo() {
@@ -48,23 +50,59 @@ export async function load(m, onProgress) {
   const id = await modelIdFor(m);
   if (engine && loadedId === id) return;
   await unload();
-  worker = new Worker(new URL('./llm-worker.js', import.meta.url), { type: 'module' });
-  engine = new webllm.WebWorkerMLCEngine(worker, {
-    initProgressCallback: (r) => onProgress && onProgress(r.progress, r.text),
-  });
+  const cb = (r) => onProgress && onProgress(r.progress, r.text);
+  const tryLoad = async (useWorker) => {
+    if (useWorker) {
+      worker = new Worker(new URL('./llm-worker.js', import.meta.url), { type: 'module' });
+      engine = new webllm.WebWorkerMLCEngine(worker, { initProgressCallback: cb });
+    } else {
+      engine = new webllm.MLCEngine({ initProgressCallback: cb });
+    }
+    if (!useWorker) return engine.reload(id, { context_window_size: 4096 });
+    // Với Worker: nếu Worker lỗi hoặc im lặng quá 30 giây thì coi như thất bại để chuyển cách chạy
+    let lastBeat = Date.now();
+    const prevCb = engine.initProgressCallback;
+    engine.setInitProgressCallback((r) => { lastBeat = Date.now(); cb(r); });
+    await Promise.race([
+      engine.reload(id, { context_window_size: 4096 }),
+      new Promise((_, rej) => {
+        worker.addEventListener('error', (ev) => rej(new Error('Worker lỗi: ' + (ev.message || 'không rõ'))));
+        const t = setInterval(() => {
+          if (!engine) return clearInterval(t);
+          if (Date.now() - lastBeat > 30000) { clearInterval(t); rej(new Error('Worker không phản hồi')); }
+        }, 2000);
+        engine._vbTimer = t;
+      }),
+    ]);
+    clearInterval(engine._vbTimer);
+    void prevCb;
+  };
   try {
-    await engine.reload(id, { context_window_size: 4096 });
+    try {
+      await tryLoad(!noWorker);
+      mode = noWorker ? 'main' : 'worker';
+    } catch (e) {
+      // Một số bản Safari chưa cho WebGPU chạy trong Web Worker: chạy lại trực tiếp trên trang
+      if (noWorker) throw e;
+      console.warn('Worker lỗi, chuyển sang chạy trên trang:', e);
+      await unload();
+      noWorker = true;
+      try { localStorage.setItem('vb_noworker', '1'); } catch { /* bỏ qua */ }
+      await tryLoad(false);
+      mode = 'main';
+    }
   } catch (e) {
     await unload();
     const msg = String(e && e.message || e);
+    let err;
     if (/memory|OOM|allocate|device lost|lost/i.test(msg)) {
-      throw new Error('Không đủ bộ nhớ để chạy mô hình này. Hãy đóng bớt tab/ứng dụng hoặc chọn mô hình nhỏ hơn.');
+      err = new Error('Không đủ bộ nhớ để chạy mô hình này. Hãy đóng bớt tab/ứng dụng hoặc chọn mô hình nhỏ hơn.');
+    } else if (/fetch|network|Failed to fetch|Load failed/i.test(msg)) {
+      err = new Error('Không tải được mô hình (mất mạng?). Hãy kết nối Wi-Fi rồi thử lại — phần đã tải sẽ được giữ lại.');
+    } else {
+      err = new Error('Không nạp được mô hình: ' + msg);
     }
-    if (/fetch|network|Failed to fetch/i.test(msg)) {
-      throw new Error('Không tải được mô hình (mất mạng?). Hãy kết nối Wi-Fi rồi thử lại — phần đã tải sẽ được giữ lại.');
-    }
-    const err = new Error('Không nạp được mô hình: ' + msg);
-    err.cause = e && e.stack;
+    err.cause = msg + '\n' + (e && e.stack || '');
     throw err;
   }
   loadedId = id;
