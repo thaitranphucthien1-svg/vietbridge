@@ -17,6 +17,8 @@ let hasF16 = null;
 let idleTimer = null;
 let noWorker = (() => { try { return localStorage.getItem('vb_noworker') === '1'; } catch { return false; } })();
 export let mode = null;
+// iPhone: Safari giới hạn bộ nhớ mỗi trang, dùng ngữ cảnh 2048 để giảm ~250 MB
+export const CTX = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)) ? 2048 : 4096;
 export let busy = false;
 
 export async function gpuInfo() {
@@ -51,6 +53,7 @@ export async function load(m, onProgress) {
   if (engine && loadedId === id) return;
   await unload();
   const cb = (r) => onProgress && onProgress(r.progress, r.text);
+  try { localStorage.setItem('vb_running', m.key); } catch { /* */ }
   const tryLoad = async (useWorker) => {
     if (useWorker) {
       worker = new Worker(new URL('./llm-worker.js', import.meta.url), { type: 'module' });
@@ -58,13 +61,13 @@ export async function load(m, onProgress) {
     } else {
       engine = new webllm.MLCEngine({ initProgressCallback: cb });
     }
-    if (!useWorker) return engine.reload(id, { context_window_size: 4096 });
+    if (!useWorker) return engine.reload(id, { context_window_size: CTX });
     // Với Worker: nếu Worker lỗi hoặc im lặng quá 30 giây thì coi như thất bại để chuyển cách chạy
     let lastBeat = Date.now();
     const prevCb = engine.initProgressCallback;
     engine.setInitProgressCallback((r) => { lastBeat = Date.now(); cb(r); });
     await Promise.race([
-      engine.reload(id, { context_window_size: 4096 }),
+      engine.reload(id, { context_window_size: CTX }),
       new Promise((_, rej) => {
         worker.addEventListener('error', (ev) => rej(new Error('Worker lỗi: ' + (ev.message || 'không rõ'))));
         const t = setInterval(() => {
@@ -106,6 +109,7 @@ export async function load(m, onProgress) {
     throw err;
   }
   loadedId = id;
+  try { localStorage.removeItem('vb_running'); } catch { /* */ }
   try { await navigator.storage?.persist?.(); } catch { /* bỏ qua */ }
 }
 
@@ -123,6 +127,7 @@ export async function generate(messages, { maxTokens = 1024, temperature = 0.3, 
   if (!engine) throw new Error('Mô hình chưa được nạp.');
   clearTimeout(idleTimer);
   busy = true;
+  try { localStorage.setItem('vb_running', 'gen'); } catch { /* */ }
   let text = '';
   let finish = null;
   try {
@@ -146,6 +151,7 @@ export async function generate(messages, { maxTokens = 1024, temperature = 0.3, 
     throw new Error('Lỗi AI: ' + msg);
   } finally {
     busy = false;
+    try { localStorage.removeItem('vb_running'); } catch { /* */ }
     // Tự giải phóng bộ nhớ GPU sau 3 phút không dùng
     idleTimer = setTimeout(() => { if (!busy) unload(); }, 3 * 60 * 1000);
   }

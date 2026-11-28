@@ -396,7 +396,7 @@ async function ask(q) {
     if (!(await E.isCached(m))) throw new Error('Chưa tải mô hình AI. Vào Cá nhân → Quản lý mô hình AI.');
     const g = await E.gpuInfo(); if (!g.ok) throw new Error(g.reason);
     await E.load(m, (p) => { c.phase = `Đang nạp mô hình… ${Math.round(p * 100)}%`; renderMsgs(); });
-    const budget = (4096 - 1100) * 2.6;
+    const budget = (E.CTX - 1000) * 2.6;
     const trim = (s, n) => s.length <= n ? s : s.slice(0, n) + '\n…(đã rút gọn)';
     const msgs = [{ role: 'system', content: L.chatSystem(c.ctx && trim(c.ctx.input, budget * 0.35), c.ctx && trim(c.ctx.output, budget * 0.35)) }];
     const turns = [];
@@ -482,7 +482,7 @@ async function openModels() {
       <b>WebGPU</b><span>${g.ok ? 'Có' + (g.f16 ? ' (hỗ trợ f16)' : ' (f32)') : 'Không — ' + esc(g.reason)}</span>
       ${est ? `<b>Bộ nhớ trình duyệt</b><span>đã dùng ${(est.usage / 1e9).toFixed(2)} GB / cho phép ~${(est.quota / 1e9).toFixed(1)} GB</span>` : ''}
       <b>Nhân CPU</b><span>${navigator.hardwareConcurrency || '?'}</span>
-      <b>Ngữ cảnh</b><span>4096 token</span><b>Phiên bản app</b><span>__BUILD__</span></div></div>
+      <b>Ngữ cảnh</b><span>${E.CTX} token</span><b>Phiên bản app</b><span>__BUILD__</span></div></div>
     ${cards.join('')}
     <p class="muted" style="font-size:.82rem">Mô hình được lưu trong bộ nhớ của Safari/web app. Chỉ một mô hình được nạp vào bộ nhớ tại một thời điểm và tự giải phóng sau 3 phút không dùng. Nếu xóa dữ liệu trang web của Safari, mô hình sẽ phải tải lại.</p>`;
   body.querySelectorAll('[data-dl]').forEach((b) => b.onclick = async () => {
@@ -595,6 +595,20 @@ window.addEventListener('unhandledrejection', (e) => toast('Lỗi: ' + ((e.reaso
 applySettings();
 renderTabbar();
 render();
+// Lần trước trang bị Safari đóng giữa chừng (thiếu bộ nhớ)?
+(() => {
+  let flag = null;
+  try { flag = localStorage.getItem('vb_running'); localStorage.removeItem('vb_running'); } catch { /* */ }
+  if (!flag) return;
+  const cur = S.settings.model;
+  const smaller = cur === 'qwen3-4b' ? 'qwen3-1.7b' : cur === 'qwen3-1.7b' ? 'qwen3-0.6b' : null;
+  const name = (k) => E.MODELS.find((x) => x.key === k).name;
+  if (smaller && confirm(`Lần trước Safari đã tự đóng app vì ${name(cur)} cần nhiều bộ nhớ hơn mức iPhone cho phép.\n\nChuyển sang ${name(smaller)} (nhẹ hơn, tải ~${E.MODELS.find((x) => x.key === smaller).downloadGB} GB)?`)) {
+    S.settings.model = smaller; S.saveSettings(); openModels();
+  } else if (!smaller) {
+    alert('Safari đã tự đóng app vì thiếu bộ nhớ. Hãy đóng bớt các ứng dụng khác (nhất là game, camera) rồi thử lại.');
+  }
+})();
 if ('serviceWorker' in navigator) {
   // Tự nhận bản mới: khi có Service Worker mới thì tải lại trang một lần
   let reloaded = false;

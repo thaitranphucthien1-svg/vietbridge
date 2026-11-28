@@ -8,7 +8,7 @@ export const MODE_LABELS = {
   solveQuick: 'GIẢI NHANH', solveDetail: 'GIẢI CHI TIẾT', bilingual: 'DỊCH SONG NGỮ',
 };
 
-const N_CTX = 4096;
+import { CTX as N_CTX } from './engine.js';
 
 export class Job extends EventTarget {
   constructor(input, mode, quality, { literal = false, record = true } = {}) {
@@ -100,7 +100,7 @@ export const stop = () => E.stop();
 function budget(j) {
   const sys = 850;
   const desired = j.kind === 'solve' ? (j.detailed ? 2000 : 600) : j.kind === 'bilingual' ? 1800 : 1600;
-  const maxOut = Math.min(desired, N_CTX - sys - 500);
+  const maxOut = Math.min(desired, N_CTX - sys - (N_CTX < 4096 ? 350 : 500));
   return { maxOut, inputBudget: N_CTX - sys - maxOut };
 }
 
