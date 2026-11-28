@@ -473,7 +473,7 @@ async function openModels() {
       <div>${m.key === 'qwen3-1.7b' ? '<span class="tag ok">Đề xuất cho iPhone</span>' : ''}${active ? '<span class="tag ok">Đang chọn</span>' : ''}${cached ? '<span class="tag">Đã tải</span>' : ''}${m.key === 'qwen3-4b' ? '<span class="tag warn">Thử nghiệm</span>' : ''}</div>
       <div id="prog-${m.key}"></div>
       <div class="actions" style="margin-top:10px">
-        ${cached ? '' : `<button class="btn" data-dl="${m.key}">${icon('download')}Tải về</button>`}
+        ${cached ? '' : `<button class="btn" data-dl="${m.key}">${icon('download')}Tải về (~${m.downloadGB} GB)</button>`}
         ${cached && !active ? `<button class="btn" data-use="${m.key}">Dùng mô hình này</button>` : ''}
         ${cached ? `<button class="btn danger" data-del="${m.key}">${icon('trash')}Xóa</button>` : ''}
       </div></div>`);
@@ -487,16 +487,22 @@ async function openModels() {
     <p class="muted" style="font-size:.82rem">Mô hình được lưu trong bộ nhớ của Safari/web app. Chỉ một mô hình được nạp vào bộ nhớ tại một thời điểm và tự giải phóng sau 3 phút không dùng. Nếu xóa dữ liệu trang web của Safari, mô hình sẽ phải tải lại.</p>`;
   body.querySelectorAll('[data-dl]').forEach((b) => b.onclick = async () => {
     const m = E.MODELS.find((x) => x.key === b.dataset.dl);
-    if (!g.ok) return toast(g.reason);
-    if (!confirm(`Tải ${m.name} (~${m.downloadGB} GB)? Nên dùng Wi-Fi và để màn hình sáng đến khi xong. Sau đó dùng được khi không có mạng.\nNguồn: Hugging Face (mlc-ai), giấy phép Apache-2.0.`)) return;
+    const pe = $('#prog-' + m.key);
+    if (!g.ok) { pe.innerHTML = `<div class="notice err">${icon('warn')}<div>${esc(g.reason)}</div></div>`; return; }
     S.settings.model = m.key; S.saveSettings();
     body.querySelectorAll('button').forEach((x) => x.disabled = true);
-    const pe = $('#prog-' + m.key);
+    b.innerHTML = `<span class="spinner"></span>Đang tải…`;
+    pe.innerHTML = `<div class="progress indet"><div></div></div><div class="muted" style="font-size:.8rem;margin-top:4px">Đang bắt đầu… Giữ màn hình sáng, dùng Wi-Fi.</div>`;
     try {
-      await E.load(m, (p, text) => { pe.innerHTML = `<div class="progress"><div style="width:${Math.round(p * 100)}%"></div></div><div class="muted" style="font-size:.8rem;margin-top:4px">${Math.round(p * 100)}% — ${esc(text.slice(0, 90))}</div>`; });
+      await E.load(m, (p, text) => { pe.innerHTML = `<div class="progress"><div style="width:${Math.round(p * 100)}%"></div></div><div class="muted" style="font-size:.8rem;margin-top:4px">${Math.round(p * 100)}% — ${esc(String(text).slice(0, 110))}</div>`; });
       toast('Đã tải xong ' + m.name);
-    } catch (e) { pe.innerHTML = `<div class="notice err">${icon('warn')}<div>${esc(e.message)}</div></div>`; }
-    openModels();
+      openModels();
+    } catch (e) {
+      console.error(e);
+      body.querySelectorAll('button').forEach((x) => x.disabled = false);
+      b.innerHTML = `${icon('download')}Thử lại`;
+      pe.innerHTML = `<div class="notice err">${icon('warn')}<div><b>Không tải được.</b> ${esc(e.message || e)}<br><small>Chi tiết: ${esc(String(e.cause || e.stack || '').slice(0, 300))}</small></div></div>`;
+    }
   });
   body.querySelectorAll('[data-use]').forEach((b) => b.onclick = async () => { S.settings.model = b.dataset.use; S.saveSettings(); await E.unload(); openModels(); });
   body.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {

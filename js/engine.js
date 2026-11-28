@@ -63,7 +63,9 @@ export async function load(m, onProgress) {
     if (/fetch|network|Failed to fetch/i.test(msg)) {
       throw new Error('Không tải được mô hình (mất mạng?). Hãy kết nối Wi-Fi rồi thử lại — phần đã tải sẽ được giữ lại.');
     }
-    throw new Error('Không nạp được mô hình: ' + msg);
+    const err = new Error('Không nạp được mô hình: ' + msg);
+    err.cause = e && e.stack;
+    throw err;
   }
   loadedId = id;
   try { await navigator.storage?.persist?.(); } catch { /* bỏ qua */ }
