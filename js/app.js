@@ -1,4 +1,4 @@
-// VietBridge AI (web app cho iPhone) — giao diện
+// Phúc Thiện AI (web app cho iPhone) — giao diện
 import * as L from './logic.js';
 import * as E from './engine.js';
 import * as S from './store.js';
@@ -120,7 +120,7 @@ function renderHome() {
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   view.innerHTML = `
     <div class="hero">
-      <div class="brand"><img src="icons/icon-192.png" alt="Biểu tượng VietBridge"><div><h2>VietBridge AI</h2><p>Dịch thuật & giải bài tập tiếng Anh</p></div></div>
+      <div class="brand"><img src="icons/icon-192.png" alt="Biểu tượng Phúc Thiện AI"><div><h2>Phúc Thiện AI</h2><p>Dịch thuật & giải bài tập tiếng Anh</p></div></div>
       <button class="status" id="modelStatus">${icon('download')}<span style="flex:1">Đang kiểm tra mô hình…</span></button>
     </div>
     ${standalone ? '' : `<div class="page" style="padding-bottom:0"><div class="notice">${icon('share')}<div><b>Cài lên Màn hình chính:</b> bấm nút <b>Chia sẻ</b> của Safari → <b>Thêm vào MH chính</b> → bật “Mở dưới dạng ứng dụng web”. Ứng dụng sẽ mở toàn màn hình như app thật.</div></div></div>`}
@@ -508,7 +508,7 @@ function renderMe() {
     <p class="muted" style="font-weight:800;font-size:.8rem;letter-spacing:.8px">DỮ LIỆU & QUYỀN RIÊNG TƯ</p>
     <div class="card" style="padding:0">${item('mHist', 'clock', 'Lịch sử & bài yêu thích', 'Tìm kiếm, xem lại, xóa')}${item('mClear', 'trash', 'Xóa toàn bộ dữ liệu', 'Lịch sử, yêu thích, bộ nhớ đệm')}</div>
     <p class="muted" style="font-size:.82rem">Mọi nội dung dịch và giải bài được xử lý trên điện thoại, không gửi lên máy chủ. Không quảng cáo, không theo dõi, không cần tài khoản. Internet chỉ dùng khi bạn đồng ý tải mô hình và bộ nhận diện chữ (1 lần).</p>
-    <div class="card"><b>VietBridge AI V1.0</b> <span class="tag">bản __BUILD__</span><div class="muted" style="font-size:.88rem">Tác giả: ThS. BS. Thái Trần Phúc Thiện<br>AI: Qwen3 (Apache-2.0) chạy bằng WebLLM/WebGPU • OCR: Tesseract (chạy trên máy)</div></div>
+    <div class="card"><b>Phúc Thiện AI V1.0</b> <span class="tag">bản __BUILD__</span><div class="muted" style="font-size:.88rem">Tác giả: ThS. BS. Thái Trần Phúc Thiện<br>AI: Qwen3 (Apache-2.0) chạy bằng WebLLM/WebGPU • OCR: Tesseract (chạy trên máy)</div></div>
   </div>`;
   view.querySelectorAll('[data-set]').forEach((g) => g.querySelectorAll('button').forEach((b) => b.onclick = () => {
     S.settings[g.dataset.set] = b.dataset.v; S.saveSettings(); applySettings();

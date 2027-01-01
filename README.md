@@ -1,4 +1,4 @@
-# VietBridge AI — bản web cho iPhone
+# Phúc Thiện AI — bản web cho iPhone
 
 Dịch thuật Anh ⇄ Việt và giải bài tập tiếng Anh bằng AI **chạy ngay trên iPhone** (WebGPU), miễn phí, không tài khoản, không máy chủ AI. Sau khi tải mô hình lần đầu, dùng được khi không có mạng.
 
@@ -9,7 +9,7 @@ Tác giả: ThS. BS. Thái Trần Phúc Thiện
 ## Cài như ứng dụng
 1. Mở link trên bằng **Safari** (cần iOS 26 trở lên).
 2. Bấm **Chia sẻ** → **Thêm vào MH chính** → bật "Mở dưới dạng ứng dụng web" → **Thêm**.
-3. Mở VietBridge từ Màn hình chính → **Cá nhân → Quản lý mô hình AI** → tải **Qwen3 1.7B** (≈1 GB, dùng Wi-Fi, để màn hình sáng đến khi xong).
+3. Mở Phúc Thiện AI từ Màn hình chính → **Cá nhân → Quản lý mô hình AI** → tải **Qwen3 1.7B** (≈1 GB, dùng Wi-Fi, để màn hình sáng đến khi xong).
 4. Bật chế độ máy bay để thử dùng ngoại tuyến.
 
 ## Công nghệ

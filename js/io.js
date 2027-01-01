@@ -116,7 +116,7 @@ const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '');
 export async function exportDocx(title, input, result) {
   const para = (t, bold, color, size = 22) =>
     `<w:p><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${bold ? '<w:b/>' : ''}${color ? `<w:color w:val="${color}"/>` : ''}<w:sz w:val="${size}"/></w:rPr><w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`;
-  let body = para('VietBridge AI — ' + title, true, '1E3A8A', 32) + para(new Date().toLocaleString('vi-VN'), false, null, 18) + para('NỘI DUNG GỐC', true);
+  let body = para('Phúc Thiện AI — ' + title, true, '1E3A8A', 32) + para(new Date().toLocaleString('vi-VN'), false, null, 18) + para('NỘI DUNG GỐC', true);
   for (const l of input.split('\n')) body += para(l);
   body += para('KẾT QUẢ', true);
   for (const l of result.split('\n')) body += isHeading(l) ? para(l, true, '1E3A8A') : para(l);
@@ -126,16 +126,16 @@ export async function exportDocx(title, input, result) {
   zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
   zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
   const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-  await shareOrDownload(new File([blob], `VietBridge_${stamp()}.docx`, { type: blob.type }));
+  await shareOrDownload(new File([blob], `PhucThienAI_${stamp()}.docx`, { type: blob.type }));
 }
 
 /** Xuất PDF: mở bản in, trên iPhone chọn Chia sẻ → Lưu vào Tệp (PDF). */
 export function exportPdf(title, input, result) {
   const lines = (t) => t.split('\n').map((l) => l.trim() ? `<p class="${isHeading(l) ? 'h' : ''}">${esc(l)}</p>` : '<br>').join('');
-  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>VietBridge_${stamp()}</title>
+  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>PhucThienAI_${stamp()}</title>
 <style>body{font-family:-apple-system,Helvetica,Arial,sans-serif;margin:28px;color:#111;font-size:12pt}h1{color:#1E3A8A;font-size:18pt;margin:0}
 .meta{color:#666;font-size:9pt}p{margin:2px 0;white-space:pre-wrap}.h{font-weight:700;color:#1E3A8A;margin-top:8px}hr{border:0;border-top:1px solid #ccc;margin:14px 0}</style></head>
-<body><h1>VietBridge AI — ${esc(title)}</h1><div class="meta">${new Date().toLocaleString('vi-VN')}</div><hr>
+<body><h1>Phúc Thiện AI — ${esc(title)}</h1><div class="meta">${new Date().toLocaleString('vi-VN')}</div><hr>
 <p class="h">NỘI DUNG GỐC</p>${lines(input)}<hr><p class="h">KẾT QUẢ</p>${lines(result)}
 <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
   const w = window.open('', '_blank');
