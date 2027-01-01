@@ -20,6 +20,14 @@ export let mode = null;
 // iPhone: Safari giới hạn bộ nhớ mỗi trang, dùng ngữ cảnh 2048 để giảm ~250 MB
 export const CTX = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)) ? 2048 : 4096;
 export let busy = false;
+export let loading = false;
+const NET_ERR = /fetch|network|Load failed/i;
+const within = (p, ms, msg) => {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t));
+};
+// Người dùng tự đóng/tải lại trang thì không phải do thiếu bộ nhớ (khi bị hệ thống đóng, pagehide không chạy)
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { try { localStorage.removeItem('vb_running'); } catch { /* */ } });
 
 export async function gpuInfo() {
   if (!('gpu' in navigator)) return { ok: false, reason: 'Trình duyệt chưa hỗ trợ WebGPU. Cần iOS 26 trở lên và dùng Safari.' };
@@ -51,6 +59,11 @@ export async function deleteModel(m) {
 export async function load(m, onProgress) {
   const id = await modelIdFor(m);
   if (engine && loadedId === id) return;
+  loading = true;
+  try { await loadInner(m, id, onProgress); } finally { loading = false; }
+}
+
+async function loadInner(m, id, onProgress) {
   await unload();
   const cb = (r) => onProgress && onProgress(r.progress, r.text);
   try { localStorage.setItem('vb_running', m.key); } catch { /* */ }
@@ -62,23 +75,20 @@ export async function load(m, onProgress) {
       engine = new webllm.MLCEngine({ initProgressCallback: cb });
     }
     if (!useWorker) return engine.reload(id, { context_window_size: CTX });
-    // Với Worker: nếu Worker lỗi hoặc im lặng quá 30 giây thì coi như thất bại để chuyển cách chạy
+    // Worker hỏng có thể im lặng mãi: hỏi thử trước, không trả lời thì chuyển sang chạy trên trang.
+    // Sau đó chỉ coi là treo nếu 5 phút không có tiến triển (mạng chậm vẫn được chờ).
+    const crashed = new Promise((_, rej) => worker.addEventListener('error', (ev) => rej(new Error('Worker lỗi: ' + (ev.message || 'không rõ')))));
+    crashed.catch(() => {});
+    await Promise.race([within(engine.getMaxStorageBufferBindingSize(), 20000, 'Worker không phản hồi'), crashed]);
     let lastBeat = Date.now();
-    const prevCb = engine.initProgressCallback;
+    let timer;
     engine.setInitProgressCallback((r) => { lastBeat = Date.now(); cb(r); });
-    await Promise.race([
-      engine.reload(id, { context_window_size: CTX }),
-      new Promise((_, rej) => {
-        worker.addEventListener('error', (ev) => rej(new Error('Worker lỗi: ' + (ev.message || 'không rõ'))));
-        const t = setInterval(() => {
-          if (!engine) return clearInterval(t);
-          if (Date.now() - lastBeat > 30000) { clearInterval(t); rej(new Error('Worker không phản hồi')); }
-        }, 2000);
-        engine._vbTimer = t;
-      }),
-    ]);
-    clearInterval(engine._vbTimer);
-    void prevCb;
+    const stalled = new Promise((_, rej) => {
+      timer = setInterval(() => { if (Date.now() - lastBeat > 300000) rej(new Error('Worker không phản hồi')); }, 2000);
+    });
+    try {
+      await Promise.race([engine.reload(id, { context_window_size: CTX }), crashed, stalled]);
+    } finally { clearInterval(timer); }
   };
   try {
     try {
@@ -86,7 +96,7 @@ export async function load(m, onProgress) {
       mode = noWorker ? 'main' : 'worker';
     } catch (e) {
       // Một số bản Safari chưa cho WebGPU chạy trong Web Worker: chạy lại trực tiếp trên trang
-      if (noWorker) throw e;
+      if (noWorker || NET_ERR.test(String(e && e.message || e))) throw e; // mất mạng thì đổi cách chạy cũng vô ích
       console.warn('Worker lỗi, chuyển sang chạy trên trang:', e);
       await unload();
       noWorker = true;
@@ -100,7 +110,7 @@ export async function load(m, onProgress) {
     let err;
     if (/memory|OOM|allocate|device lost|lost/i.test(msg)) {
       err = new Error('Không đủ bộ nhớ để chạy mô hình này. Hãy đóng bớt tab/ứng dụng hoặc chọn mô hình nhỏ hơn.');
-    } else if (/fetch|network|Failed to fetch|Load failed/i.test(msg)) {
+    } else if (NET_ERR.test(msg)) {
       err = new Error('Không tải được mô hình (mất mạng?). Hãy kết nối Wi-Fi rồi thử lại — phần đã tải sẽ được giữ lại.');
     } else {
       err = new Error('Không nạp được mô hình: ' + msg);
@@ -115,9 +125,11 @@ export async function load(m, onProgress) {
 
 export async function unload() {
   clearTimeout(idleTimer);
-  if (engine) { try { await engine.unload(); } catch { /* bỏ qua */ } }
-  if (worker) worker.terminate();
+  const e = engine, w = worker;
   engine = null; worker = null; loadedId = null;
+  // Worker đã hỏng sẽ không bao giờ trả lời: chờ tối đa 3 giây rồi tắt hẳn
+  if (e) { try { await within(e.unload(), 3000, 'hết giờ'); } catch { /* bỏ qua */ } }
+  if (w) w.terminate();
 }
 
 export const isLoaded = () => !!engine;

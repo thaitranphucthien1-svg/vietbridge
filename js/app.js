@@ -611,8 +611,11 @@ render();
 })();
 if ('serviceWorker' in navigator) {
   // Tự nhận bản mới: khi có Service Worker mới thì tải lại trang một lần
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  // Bỏ qua ở lần mở đầu tiên, và không tải lại khi AI đang tải/chạy (sẽ nhận bản mới ở lần mở sau)
+  let reloaded = !navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!reloaded && !E.loading && !E.busy) { reloaded = true; location.reload(); }
+  });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => {
     r.update();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') r.update(); });
