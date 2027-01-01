@@ -1,0 +1,26 @@
+name: Thu tren iPhone gia lap
+on:
+  push:
+    branches: ['claude/thu-iphone-gia-lap']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sim:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/vendor.sh > /dev/null
+      - name: Chuan bi
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install selenium
+          sudo safaridriver --enable
+          xcrun simctl list runtimes
+          xcrun simctl list devices available | grep iPhone | head -20
+          (python3 -m http.server 8000 > /dev/null 2>&1 &)
+      - name: Chay thu
+        run: /tmp/v/bin/python tests/iphone_sim.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: anh-chup, path: shots, if-no-files-found: ignore }
