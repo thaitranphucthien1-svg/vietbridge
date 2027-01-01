@@ -170,7 +170,7 @@ export async function unload() {
 export const isLoaded = () => !!engine;
 
 /** Sinh văn bản theo luồng. Trả { text, stopped, truncated }. */
-export async function generate(messages, { maxTokens = 1024, temperature = 0.3, topP = 0.8, onText } = {}) {
+export async function generate(messages, { maxTokens = 1024, temperature = 0.3, topP = 0.8, think = false, onText } = {}) {
   if (!engine) throw new Error('Mô hình chưa được nạp.');
   clearTimeout(idleTimer);
   busy = true;
@@ -185,7 +185,7 @@ export async function generate(messages, { maxTokens = 1024, temperature = 0.3, 
       top_p: topP,
       max_tokens: maxTokens,
       repetition_penalty: 1.05,
-      extra_body: { enable_thinking: false },
+      extra_body: { enable_thinking: think },
     });
     for await (const chunk of stream) {
       const c = chunk.choices[0];
@@ -194,7 +194,7 @@ export async function generate(messages, { maxTokens = 1024, temperature = 0.3, 
     }
   } catch (e) {
     const msg = String(e && e.message || e);
-    if (/context|window|exceed/i.test(msg)) throw new Error('Nội dung quá dài so với bộ nhớ ngữ cảnh (4096 token). Hãy chia nhỏ đề.');
+    if (/context|window|exceed/i.test(msg)) throw new Error(`Nội dung quá dài so với bộ nhớ ngữ cảnh (${CTX} token). Hãy chia nhỏ đề.`);
     throw new Error('Lỗi AI: ' + msg);
   } finally {
     busy = false;

@@ -49,7 +49,7 @@ export class Job extends EventTarget {
 const modelSpec = () => E.MODELS.find((m) => m.key === S.settings.model) || E.MODELS[1];
 
 async function cacheKey(j) {
-  return S.sha1(['v4', j.kind, j.detailed, j.quality, j.literal, S.settings.model, j.input].join('|'));
+  return S.sha1(['v5', j.kind, j.detailed, j.quality, j.literal, S.settings.model, j.input].join('|'));
 }
 
 export async function ensureModel(onProgress) {
@@ -129,7 +129,6 @@ async function answerAll(job) {
   const maxOut = 600;
   // Đo thực tế: mô hình 0.6B làm tốt hơn với lời nhắc tiếng Việt, từ 1.7B trở lên hợp lời nhắc tiếng Anh ngắn
   const main = S.settings.model === 'qwen3-0.6b' ? null : L.EXAM_SYSTEM;
-  const other = main ? null : L.EXAM_SYSTEM;
   const ask = async (t, label, system, temperature) => {
     const found = [];
     const parts = L.splitExercise(t, N_CTX - 400 - maxOut, 5);
@@ -158,23 +157,26 @@ async function answerAll(job) {
     if (missing().length) job.warnings.push(`AI chưa trả lời được các câu: ${missing().join(', ')}. Hãy kiểm tra lại đề (có thể bị mờ hoặc thiếu).`);
   }
   if (job.quality === 'accurate' && key.length) {
-    // Giải lại độc lập; câu nào hai lượt khác nhau thì giải lượt ba để phân định, vẫn khác nhau thì báo là chưa chắc.
-    const second = await ask(text, 'Đang giải lại để đối chiếu', other, 0.1);
-    if (!second) return halt();
-    const of = (list, n) => list.find((k) => k.number === n)?.answer;
-    const diff = key.filter((k) => of(second, k.number) && !L.sameAnswer(k.answer, of(second, k.number)));
+    // Giải lại từng câu, cho AI suy nghĩ trước khi chốt. Nghĩ chưa xong thì giữ đáp án giải nhanh.
     const lines = [], unsure = [];
-    if (diff.length) {
-      const sub = want.length >= 2 ? L.pickQuestions(text, diff.map((k) => parseInt(k.number, 10))) : text;
-      const third = await ask(sub, 'Đang phân định câu chưa chắc', main, 0.7);
-      if (!third) return halt();
-      for (const k of diff) {
-        const b = of(second, k.number), c = of(third, k.number);
-        if (c && L.sameAnswer(c, b)) { lines.push(`${k.number}. ${b} (SỬA từ ${k.answer})`); k.answer = b; }
-        else unsure.push(`Câu ${k.number}: hai lượt giải cho kết quả khác nhau (${k.answer} / ${b}). Nên xem lại câu này.`);
-      }
+    for (let i = 0; i < key.length; i++) {
+      const k = key[i];
+      const q = want.length >= 2 ? L.pickQuestions(text, [parseInt(k.number, 10)]) : text;
+      const label = `AI đang suy nghĩ kỹ câu ${k.number} (${i + 1}/${key.length})`;
+      const room = Math.min(1400, N_CTX - L.estimateTokens(q) - 150);
+      if (room < 500) { unsure.push(`Câu ${k.number}: đoạn văn quá dài nên chưa kiểm tra lại được.`); continue; }
+      job.phase = label + '…'; job.progress = i / key.length; job.tick(true);
+      const r = await E.generate([{ role: 'system', content: L.THINK_SYSTEM }, { role: 'user', content: q }], {
+        maxTokens: room, temperature: 0.6, topP: 0.95, think: true,
+        onText: (t) => { job.progress = (i + Math.min(0.95, t.length / 4 / room)) / key.length; job.tick(); },
+      });
+      if (r.stopped) return halt();
+      const end = r.text.lastIndexOf('</think>');
+      const got = end < 0 ? '' : L.parseAnswers(q, r.text.slice(end + 8))[0]?.answer || '';
+      if (!got) unsure.push(`Câu ${k.number}: AI suy nghĩ chưa ra kết luận, đang giữ đáp án giải nhanh. Nên xem lại câu này.`);
+      else if (!L.sameAnswer(got, k.answer)) { lines.push(`${k.number}. ${got} (SỬA từ ${k.answer.replace(/[()]/g, '')})`); k.answer = got; }
     }
-    job.verifyParts = [[lines.length ? '## BẢNG ĐÁP ÁN ĐÃ KIỂM TRA\n' + lines.join('\n') : '', unsure.length ? '## LƯU Ý\n' + unsure.join('\n') : ''].filter(Boolean).join('\n') || '## KIỂM TRA\nHai lượt giải độc lập cho cùng đáp án.'];
+    job.verifyParts = [[lines.length ? '## BẢNG ĐÁP ÁN ĐÃ KIỂM TRA\n' + lines.join('\n') : '', unsure.length ? '## LƯU Ý\n' + unsure.join('\n') : ''].filter(Boolean).join('\n') || '## KIỂM TRA\nLượt giải kỹ cho cùng đáp án với lượt giải nhanh.'];
   }
   job.key = key; job.keyDone = true;
   if (key.length) job.outputs.push('## BẢNG ĐÁP ÁN\n' + key.map((k) => `${k.number}. ${k.answer}`).join('\n'));

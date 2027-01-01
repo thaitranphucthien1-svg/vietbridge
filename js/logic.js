@@ -176,6 +176,9 @@ export function questionParts(input, n) {
   return { q: lines.filter((l) => l.trim() && !opt(l)).join('\n').replace(q1, '').trim(), options: lines.filter(opt).map((l) => l.trim()) };
 }
 
+/** Lời nhắc cho lượt giải có suy nghĩ trước (mức "Chính xác cao"). */
+export const THINK_SYSTEM = `You are an expert English teacher. Work out the single best answer, checking every option. After thinking, reply with only the letter and text of the correct option (or True/False, or the full answer if there are no options).`;
+
 /** Lời nhắc giải đề ngắn bằng tiếng Anh. */
 export const EXAM_SYSTEM = `You are an expert English teacher taking an exam. For each question, choose the single best answer.
 Reply with only the question number, the letter and the exact text of the correct option. For true/false questions reply True or False. If there are no options, reply with the missing word or the full answer. Do not explain.`;
