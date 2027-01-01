@@ -17,7 +17,7 @@ export class Job extends EventTarget {
     this.running = false; this.stopped = false; this.finished = false; this.fromCache = false;
     this.phase = ''; this.progress = null; this.error = null;
     this.outputs = []; this.verifyParts = []; this.partial = '';
-    this.chunks = []; this.chunkIndex = 0; this.warnings = []; this.historyId = null;
+    this.chunks = []; this.chunkIndex = 0; this.keyDone = false; this.key = []; this.warnings = []; this.historyId = null;
     this.detailed = true;
     if (mode === 'auto') this.kind = L.autoKind(input);
     else if (mode === 'solveQuick') { this.kind = 'solve'; this.detailed = false; }
@@ -36,7 +36,7 @@ export class Job extends EventTarget {
   }
   get raw() { return [...this.outputs, ...(this.partial ? [this.partial] : [])].join('\n\n'); }
   get verifyRaw() { return this.verifyParts.length ? this.verifyParts.join('\n\n') : null; }
-  get doc() { const d = L.parseResult(this.raw, this.verifyRaw); d.warnings.push(...this.warnings); return d; }
+  get doc() { const d = (this.isSolve ? L.parseFor(this.input, this.raw, this.verifyRaw) : L.parseResult(this.raw, this.verifyRaw)); d.warnings.push(...this.warnings); return d; }
   tick(force) {
     const now = performance.now();
     if (force || now - this._t > 90) { this._t = now; this.dispatchEvent(new Event('change')); }
@@ -49,7 +49,7 @@ export class Job extends EventTarget {
 const modelSpec = () => E.MODELS.find((m) => m.key === S.settings.model) || E.MODELS[1];
 
 async function cacheKey(j) {
-  return S.sha1([j.kind, j.detailed, j.quality, j.literal, S.settings.model, j.input].join('|'));
+  return S.sha1(['v4', j.kind, j.detailed, j.quality, j.literal, S.settings.model, j.input].join('|'));
 }
 
 export async function ensureModel(onProgress) {
@@ -107,17 +107,13 @@ function budget(j) {
 function buildMessages(job, chunk, index, prefix) {
   let system, user = chunk;
   if (job.kind === 'solve') {
-    const exp = job.chunks.length === 1 ? job.expected : L.countQuestions(chunk);
-    system = L.solveSystem(job.detailed, exp);
-    user = 'Đề bài:\n' + chunk;
+    const k = job.key[index];
+    system = L.explainSystem(k.number, L.hasOptions(chunk));
+    user = `Đề bài:\n${chunk}\n\nĐáp án đã chốt: ${k.answer}`;
   } else if (job.kind === 'bilingual') {
-    system = L.bilingualSystem(L.detectLang(chunk) === 'vi');
+    system = L.translateSystem(L.detectLang(job.input) === 'vi' ? 'viEn' : 'enVi', job.literal, index > 0 ? job.chunks[index - 1].slice(-200) : '');
   } else {
-    system = L.translateSystem(job.kind, job.literal, job.quality !== 'fast' && index === 0);
-    if (index > 0) {
-      const prev = job.chunks[index - 1];
-      user = `(Đoạn trước để giữ ngữ cảnh, KHÔNG dịch lại: …${prev.slice(-400)})\n\nVĂN BẢN CẦN DỊCH:\n${chunk}`;
-    }
+    system = L.translateSystem(job.kind, job.literal, index > 0 ? job.chunks[index - 1].slice(-300) : '');
   }
   const msgs = [{ role: 'system', content: system }, { role: 'user', content: user }];
   if (prefix) {
@@ -127,20 +123,98 @@ function buildMessages(job, chunk, index, prefix) {
   return msgs;
 }
 
+/** Bước 1: chỉ chốt đáp án (ngắn nên nhanh và chính xác hơn), để bảng đáp án hiện trước phần giải thích. */
+async function answerAll(job) {
+  const text = L.normalizeExercise(job.input);
+  const maxOut = 600;
+  // Đo thực tế: mô hình 0.6B làm tốt hơn với lời nhắc tiếng Việt, từ 1.7B trở lên hợp lời nhắc tiếng Anh ngắn
+  const main = S.settings.model === 'qwen3-0.6b' ? null : L.EXAM_SYSTEM;
+  const other = main ? null : L.EXAM_SYSTEM;
+  const ask = async (t, label, system, temperature) => {
+    const found = [];
+    const parts = L.splitExercise(t, N_CTX - 400 - maxOut, 5);
+    for (let i = 0; i < parts.length; i++) {
+      const nums = L.questionNumbers(parts[i]);
+      job.phase = label + (parts.length > 1 ? ` (phần ${i + 1}/${parts.length})` : '') + '…';
+      job.progress = parts.length > 1 ? i / parts.length : null; job.tick(true);
+      const r = await E.generate([{ role: 'system', content: system || L.solveSystem(L.countQuestions(parts[i]), nums) },
+        { role: 'user', content: (system ? (nums.length ? '' : '1. ') : 'Đề bài:\n') + parts[i] }], { maxTokens: maxOut, temperature });
+      if (r.stopped) return null;
+      found.push(...L.parseAnswers(parts[i], L.stripThink(r.text)));
+    }
+    return found;
+  };
+  const halt = () => { job.stopped = true; job.running = false; job.phase = 'Đã dừng'; job.tick(true); return false; };
+  const key = await ask(text, 'AI đang giải đề', main, 0.1);
+  if (!key) return halt();
+  const want = L.questionNumbers(text);
+  if (want.length >= 2) {
+    const missing = () => want.filter((n) => !key.some((k) => k.number === String(n)));
+    if (missing().length && job.quality !== 'fast') {
+      const more = await ask(L.pickQuestions(text, missing()), 'Đang giải bổ sung câu bị sót', main, 0.1);
+      if (!more) return halt();
+      key.push(...more);
+    }
+    if (missing().length) job.warnings.push(`AI chưa trả lời được các câu: ${missing().join(', ')}. Hãy kiểm tra lại đề (có thể bị mờ hoặc thiếu).`);
+  }
+  if (job.quality === 'accurate' && key.length) {
+    // Giải lại độc lập; câu nào hai lượt khác nhau thì giải lượt ba để phân định, vẫn khác nhau thì báo là chưa chắc.
+    const second = await ask(text, 'Đang giải lại để đối chiếu', other, 0.1);
+    if (!second) return halt();
+    const of = (list, n) => list.find((k) => k.number === n)?.answer;
+    const diff = key.filter((k) => of(second, k.number) && !L.sameAnswer(k.answer, of(second, k.number)));
+    const lines = [], unsure = [];
+    if (diff.length) {
+      const sub = want.length >= 2 ? L.pickQuestions(text, diff.map((k) => parseInt(k.number, 10))) : text;
+      const third = await ask(sub, 'Đang phân định câu chưa chắc', main, 0.7);
+      if (!third) return halt();
+      for (const k of diff) {
+        const b = of(second, k.number), c = of(third, k.number);
+        if (c && L.sameAnswer(c, b)) { lines.push(`${k.number}. ${b} (SỬA từ ${k.answer})`); k.answer = b; }
+        else unsure.push(`Câu ${k.number}: hai lượt giải cho kết quả khác nhau (${k.answer} / ${b}). Nên xem lại câu này.`);
+      }
+    }
+    job.verifyParts = [[lines.length ? '## BẢNG ĐÁP ÁN ĐÃ KIỂM TRA\n' + lines.join('\n') : '', unsure.length ? '## LƯU Ý\n' + unsure.join('\n') : ''].filter(Boolean).join('\n') || '## KIỂM TRA\nHai lượt giải độc lập cho cùng đáp án.'];
+  }
+  job.key = key; job.keyDone = true;
+  if (key.length) job.outputs.push('## BẢNG ĐÁP ÁN\n' + key.map((k) => `${k.number}. ${k.answer}`).join('\n'));
+  else job.warnings.push('AI không đưa ra được đáp án. Đề có thể thiếu dữ kiện hoặc chữ bị nhận diện sai; hãy kiểm tra lại nội dung.');
+  job.tick(true);
+  return true;
+}
+
 async function run(job, prefix = '') {
+  if (job.isSolve) {
+    if (!job.keyDone && !(await answerAll(job))) return;
+    if (!job.detailed || !job.key.length) return finish(job, job.key.length > 0);
+  }
   const b = budget(job);
   if (!job.chunks.length) {
-    const text = job.isSolve ? L.normalizeExercise(job.input) : job.input.trim();
-    const perChunk = job.detailed ? Math.max(1, Math.floor(b.maxOut / 330)) : Math.max(1, Math.floor(b.maxOut / 30));
-    job.chunks = job.isSolve ? L.splitExercise(text, b.inputBudget, perChunk) : L.splitText(text, b.inputBudget);
+    if (job.isSolve) {
+      // Mỗi câu một lượt giải thích: mô hình nhỏ hay bỏ sót khi gộp nhiều câu
+      const text = L.normalizeExercise(job.input);
+      const many = L.questionNumbers(text).length >= 2;
+      job.chunks = job.key.map((k) => {
+        const c = many ? L.pickQuestions(text, [parseInt(k.number, 10)]) : text;
+        return L.estimateTokens(c) <= b.inputBudget ? c : L.splitText(c, b.inputBudget).pop();
+      });
+    } else if (job.kind === 'bilingual') job.chunks = L.splitSentences(job.input.trim()); // từng câu một nên không bao giờ gộp hay sót câu
+    else job.chunks = L.splitText(job.input.trim(), b.inputBudget);
   }
   const first = job.chunkIndex;
+  const isTr = !job.isSolve && job.kind !== 'bilingual';
+  const isBi = job.kind === 'bilingual';
+  const dir = isBi ? (L.detectLang(job.input) === 'vi' ? 'viEn' : 'enVi') : job.kind;
   for (let i = first; i < job.chunks.length; i++) {
     job.chunkIndex = i;
-    const pre = i === first ? prefix : '';
+    let pre = i === first ? prefix : '';
+    if (isTr && !pre) pre = '## BẢN DỊCH\n';
+    if (isBi) pre = dir === 'viEn' ? `VI: ${job.chunks[i]}\nEN: ` : `EN: ${job.chunks[i]}\nVI: `;
+    if (job.isSolve) pre = await translateQuestion(job, i);
+    if (pre === null) return;
     const part = job.chunks.length > 1 ? ` (phần ${i + 1}/${job.chunks.length})` : '';
     job.phase = `AI đang đọc nội dung${part}…`; job.progress = null; job.tick(true);
-    const res = await E.generate(buildMessages(job, job.chunks[i], i, pre), {
+    const res = await E.generate(buildMessages(job, job.chunks[i], i, job.isSolve || isBi || pre === '## BẢN DỊCH\n' ? '' : pre), {
       maxTokens: b.maxOut,
       temperature: job.isSolve ? 0.2 : 0.3,
       onText: (t) => {
@@ -150,31 +224,108 @@ async function run(job, prefix = '') {
         job.tick();
       },
     });
-    const full = L.stripThink(pre ? pre + res.text : res.text).trim();
+    let full = L.stripThink(pre ? pre + res.text : res.text).trim();
+    // Đáp án đã chốt ở bước 1: bỏ dòng đáp án lặp lại trong phần giải thích
+    if (job.isSolve) full = full.replace(/^[\s*]*ĐÁP ÁN[^:\n]*:.*\n?/gm, '').replace(/^(#+ CÂU .*\n[\s\S]*?)^#+ CÂU .*\n/m, '$1');
     if (res.stopped) {
       job.partial = full; job.stopped = true; job.running = false; job.phase = 'Đã dừng'; job.tick(true);
       return;
     }
+    if (job.isSolve && !res.stopped && !/GIẢI THÍCH:[ \t]*\n?[ \t]*(?!LOẠI TRỪ|KIẾN THỨC|#)\S/.test(full)) {
+      // Mô hình nhỏ đôi khi bỏ trống mẫu: hỏi lại bằng một câu đơn giản
+      const k = job.key[i];
+      const w = await E.generate([{ role: 'system', content: 'Bạn là giáo viên tiếng Anh người Việt. Giải thích ngắn gọn bằng tiếng Việt, 2-3 câu, không dùng tiêu đề.' },
+        { role: 'user', content: `${job.chunks[i]}\n\nVì sao đáp án đúng là "${k.answer}"?` }], { maxTokens: 220, temperature: 0.2 });
+      const t = L.stripThink(w.text).replace(/^#+.*$/gm, '').trim();
+      const rest = full.split(/^#+ CÂU .*\n/m).slice(0, 2).join('').replace(/^(GIẢI THÍCH|LOẠI TRỪ):[ \t]*$/gm, '').trim();
+      if (!w.stopped && t) full = `## CÂU ${k.number}\n${rest.replace(/^(?=KIẾN THỨC:)/m, `GIẢI THÍCH: ${t}\n`)}${/^KIẾN THỨC:/m.test(rest) ? '' : `\nGIẢI THÍCH: ${t}`}`;
+    }
+    if (job.isSolve && !res.stopped) {
+      // AI giải thích bằng tiếng Anh: dịch phần đó sang tiếng Việt, không để nguyên
+      const fixed = await translateFields(full);
+      if (fixed) full = fixed;
+    }
+    if (isBi) full = pre + res.text.trim().replace(/\s*\n\s*/g, ' ');
+    if (isTr || isBi) {
+      const head = isBi ? pre : '## BẢN DỊCH\n';
+      if (!L.rightLang(dir, isBi ? res.text : full.replace(/^#+ BẢN DỊCH\s*/, ''))) {
+        // AI chép lại nguyên văn: nhắc lại rõ hơn một lần
+        job.phase = `Đang dịch lại${part}…`; job.tick(true);
+        const to = dir === 'viEn' ? 'English' : 'Vietnamese';
+        const r2 = await E.generate([{ role: 'system', content: L.translateSystem(dir, job.literal) },
+          { role: 'user', content: `Translate into ${to}:\n${job.chunks[i]}\n\n${to} translation:` }], { maxTokens: b.maxOut, temperature: 0.6 });
+        const again = L.stripThink(r2.text).trim();
+        if (!r2.stopped && L.rightLang(dir, again)) full = head + (isBi ? again.replace(/\s*\n\s*/g, ' ') : again);
+        else if (!job.warnings.length) job.warnings.push('AI chưa dịch được trọn vẹn đoạn này. Hãy bấm XỬ LÝ lại hoặc chọn mô hình lớn hơn.');
+      }
+    }
     job.partial = '';
     job.outputs.push(full);
     if (res.truncated) job.warnings.push(`Kết quả phần ${i + 1} có thể bị cắt do giới hạn độ dài. Hãy chia nhỏ đề.`);
-    if (job.quality === 'accurate') await verify(job, i, b.maxOut);
+    if (job.quality === 'accurate' && isTr) await verify(job, i, b.maxOut);
+    if (isTr && i === 0 && job.quality !== 'fast') await addNotes(job, job.chunks[0]);
   }
-  if (job.isSolve && job.quality !== 'fast') await fillMissing(job, b.maxOut);
   await finish(job, true);
+}
+
+/** Dịch câu hỏi và các phương án của câu thứ i, trả về phần đầu của thẻ kết quả (null nếu người dùng bấm Dừng). */
+async function translateQuestion(job, i) {
+  const k = job.key[i];
+  const { q, options } = L.questionParts(job.input, k.number);
+  const vi = L.detectLang(q) === 'vi';
+  let head = `## CÂU ${k.number}\n`;
+  if (q && !vi) {
+    job.phase = `Đang dịch câu ${k.number}…`; job.progress = i / job.chunks.length; job.tick(true);
+    const r = await E.generate([{ role: 'system', content: L.translateSystem('enVi', false) }, { role: 'user', content: q.slice(-900) }], { maxTokens: 300, temperature: 0.1 });
+    if (r.stopped) { job.stopped = true; job.running = false; job.phase = 'Đã dừng'; job.partial = ''; job.tick(true); return null; }
+    const t = L.stripThink(r.text).trim();
+    if (L.rightLang('enVi', t)) head += `DỊCH CÂU HỎI: ${t}\n`;
+    // Mô hình 0.6B dịch từ đơn sai quá nhiều: thà không hiện còn hơn hiện sai
+    if (options.length && S.settings.model !== 'qwen3-0.6b') {
+      const rows = [];
+      for (const x of options) {
+        const word = x.replace(/^\(?[A-Da-d][.)]\s*/, '');
+        const o = await E.generate([{ role: 'system', content: 'You are a professional English–Vietnamese translator. Output only the Vietnamese translation.' },
+          { role: 'user', content: `Translate into Vietnamese: "${word}"` }], { maxTokens: 60, temperature: 0.1 });
+        if (o.stopped) { job.stopped = true; job.running = false; job.phase = 'Đã dừng'; job.partial = ''; job.tick(true); return null; }
+        const m = L.stripThink(o.text).split('\n')[0].replace(/^.*(?:→|=)\s*/, '').replace(/["“”*]/g, '').trim().replace(/\.$/, '');
+        rows.push(m && m.toLowerCase() !== word.toLowerCase().replace(/\.$/, '') ? `${x} → ${m}` : x);
+      }
+      if (rows.some((r) => r.includes('→'))) head += 'DỊCH PHƯƠNG ÁN:\n' + rows.join('\n') + '\n';
+    }
+  }
+  return head;
+}
+
+/** Dịch sang tiếng Việt các mục giải thích mà AI lỡ viết bằng tiếng Anh. */
+async function translateFields(md) {
+  const out = [];
+  for (const part of md.split(/^(?=(?:GIẢI THÍCH|LOẠI TRỪ|KIẾN THỨC|DỊCH CÂU HỎI|DỊCH PHƯƠNG ÁN):)/m)) {
+    const m = part.match(/^(GIẢI THÍCH|LOẠI TRỪ|KIẾN THỨC):\s*([\s\S]+)$/);
+    if (!m || m[2].trim().length < 40 || L.detectLang(m[2]) !== 'en') { out.push(part); continue; }
+    const r = await E.generate([{ role: 'system', content: L.translateSystem('enVi', false) + ' Keep quoted English words in English.' }, { role: 'user', content: m[2].trim() }], { maxTokens: 350, temperature: 0.1 });
+    if (r.stopped) return null;
+    out.push(`${m[1]}: ${L.stripThink(r.text).trim()}\n`);
+  }
+  return out.join('');
+}
+
+/** Thẻ Từ vựng và Ngữ pháp đi kèm bản dịch. */
+async function addNotes(job, text) {
+  job.phase = 'Đang soạn từ vựng và ngữ pháp…'; job.progress = null; job.tick(true);
+  const base = job.outputs[0];
+  const r = await E.generate([{ role: 'system', content: L.notesSystem(text) }, { role: 'user', content: text }], {
+    maxTokens: 500, temperature: 0.2, onText: (t) => { job.outputs[0] = base + '\n\n' + L.stripThink(t); job.tick(); },
+  });
+  const t = L.stripThink(r.text).trim();
+  job.outputs[0] = /^#+\s*(TỪ VỰNG|NGỮ PHÁP)/m.test(t) ? base + '\n\n' + t.slice(t.search(/^#+\s*(TỪ VỰNG|NGỮ PHÁP)/m)) : base;
 }
 
 async function verify(job, i, maxOut) {
   const out = job.outputs[i];
   const part = job.chunks.length > 1 ? ` (phần ${i + 1}/${job.chunks.length})` : '';
   job.phase = `Đang kiểm tra lại${part}…`; job.progress = null; job.tick(true);
-  if (job.isSolve) {
-    const key = L.answerKeyText(L.parseResult(out));
-    if (!key) return;
-    const r = await E.generate([{ role: 'system', content: L.VERIFY_SOLVE },
-      { role: 'user', content: `ĐỀ BÀI:\n${job.chunks[i]}\n\nĐÁP ÁN NHÁP:\n${key}` }], { maxTokens: Math.min(800, maxOut), temperature: 0.1 });
-    if (!r.stopped) job.verifyParts.push(L.stripThink(r.text).trim());
-  } else if (job.kind !== 'bilingual') {
+  if (job.kind !== 'bilingual') {
     const tr = L.translationText(L.parseResult(out));
     if (!tr) return;
     const r = await E.generate([{ role: 'system', content: L.VERIFY_TRANSLATE },
@@ -183,39 +334,12 @@ async function verify(job, i, maxOut) {
       onText: (t) => { job.phase = `Đang biên tập lại bản dịch${part}… ${Math.round(t.length / 4)} từ`; job.tick(); },
     });
     const fixed = L.stripThink(r.text).trim();
-    if (!r.stopped && fixed.includes('BẢN DỊCH')) {
+    const fixedTr = L.translationText(L.parseResult(fixed));
+    if (!r.stopped && fixedTr.length > tr.length * 0.6 && L.rightLang(job.kind, fixedTr)) {
       const idx = out.search(/^\s*#{1,4}\s*TỪ VỰNG/m);
       job.outputs[i] = idx >= 0 ? fixed + '\n\n' + out.slice(idx) : fixed;
     }
   }
-}
-
-async function fillMissing(job, maxOut) {
-  const want = L.questionNumbers(job.input);
-  if (want.length < 2) {
-    const d = job.doc;
-    if (job.expected > 0 && d.key.length < job.expected) {
-      job.warnings.push(`Đề có khoảng ${job.expected} câu nhưng AI mới trả lời ${d.key.length} câu. Hãy kiểm tra lại.`);
-    }
-    return;
-  }
-  const have = new Set(job.doc.key.map((k) => parseInt(k.number, 10)));
-  const missing = want.filter((n) => !have.has(n));
-  if (!missing.length) return;
-  const input = L.normalizeExercise(job.input);
-  if (L.estimateTokens(input) > N_CTX - 850 - Math.min(maxOut, 1200)) {
-    job.warnings.push(`AI chưa trả lời các câu: ${missing.join(', ')}. Hãy dán riêng các câu này để giải.`);
-    return;
-  }
-  job.phase = `Đang giải bổ sung câu bị sót: ${missing.join(', ')}…`; job.tick(true);
-  const r = await E.generate([{ role: 'system', content: L.solveSystem(job.detailed) },
-    { role: 'user', content: `Đề bài:\n${input}\n\nCHỈ GIẢI CÁC CÂU CÒN THIẾU: ${missing.join(', ')}. Không giải lại các câu khác. Giữ đúng định dạng.` }],
-  { maxTokens: Math.min(maxOut, 1200), temperature: 0.2, onText: (t) => { job.partial = L.stripThink(t); job.tick(); } });
-  job.partial = '';
-  if (!r.stopped) job.outputs.push(L.stripThink(r.text).trim());
-  const keys = job.doc.key;
-  const still = want.filter((n) => !keys.some((k) => k.number === String(n)));
-  if (still.length) job.warnings.push(`AI chưa trả lời được các câu: ${still.join(', ')}. Hãy kiểm tra lại đề (có thể bị mờ hoặc thiếu).`);
 }
 
 async function finish(job, cache) {

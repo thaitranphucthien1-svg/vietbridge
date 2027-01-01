@@ -1,5 +1,7 @@
 // Engine AI chạy trong trình duyệt bằng WebGPU (WebLLM), tách ra Web Worker để giao diện không bị đơ.
-import * as webllm from '../vendor/web-llm/index.js';
+// Thư viện 6,8 MB chỉ được đọc khi thật sự cần, để app mở lên là dùng được ngay.
+let lib = null;
+const getLib = () => (lib ??= import('../vendor/web-llm/index.js').catch((e) => { lib = null; throw e; }));
 
 export const MODELS = [
   { key: 'qwen3-0.6b', name: 'Qwen3 0.6B', f16: 'Qwen3-0.6B-q4f16_1-MLC', f32: 'Qwen3-0.6B-q4f32_1-MLC', downloadGB: 0.35, vramGB: 1.4,
@@ -47,24 +49,57 @@ export async function modelIdFor(m) {
 }
 
 export async function isCached(m) {
-  try { return await webllm.hasModelInCache(await modelIdFor(m)); } catch { return false; }
+  try {
+    const ok = await (await getLib()).hasModelInCache(await modelIdFor(m));
+    try { ok ? localStorage.setItem('vb_has_' + m.key, '1') : localStorage.removeItem('vb_has_' + m.key); } catch { /* */ }
+    return ok;
+  } catch { return false; }
+}
+/** Lần kiểm tra trước mô hình đã có chưa (trả lời ngay, không phải đọc thư viện). */
+export const cachedHint = (m) => { try { return localStorage.getItem('vb_has_' + m.key) === '1'; } catch { return false; } };
+/** Nạp sẵn mô hình trong lúc người dùng còn đang nhập, để bấm XỬ LÝ là chạy ngay. */
+let warming = false;
+export async function warm(m) {
+  if (engine || loading || warming || !cachedHint(m)) return;
+  warming = true;
+  // Kiểm tra thật: nếu Safari đã xóa mô hình thì không được tự ý tải lại
+  const ok = await isCached(m);
+  warming = false;
+  if (!ok || engine || loading) return;
+  load(m).then(() => armIdle()).catch(() => { /* lỗi sẽ được báo khi bấm XỬ LÝ */ });
+}
+function armIdle() {
+  clearTimeout(idleTimer);
+  // Tự giải phóng bộ nhớ GPU sau 3 phút không dùng
+  idleTimer = setTimeout(() => { if (!busy) unload(); }, 3 * 60 * 1000);
 }
 
 export async function deleteModel(m) {
   if (loadedId === (await modelIdFor(m))) await unload();
-  await webllm.deleteModelAllInfoInCache(await modelIdFor(m));
+  try { localStorage.removeItem('vb_has_' + m.key); } catch { /* */ }
+  await (await getLib()).deleteModelAllInfoInCache(await modelIdFor(m));
 }
 
 /** Nạp mô hình (tải về lần đầu, các lần sau đọc từ bộ nhớ máy). onProgress(0..1, text). */
+let pending = null; // lần nạp đang chạy: { id, p, cbs }
 export async function load(m, onProgress) {
   const id = await modelIdFor(m);
   if (engine && loadedId === id) return;
+  if (pending && pending.id === id) { if (onProgress) pending.cbs.add(onProgress); return pending.p; }
+  if (pending) await pending.p.catch(() => {});
   loading = true;
-  try { await loadInner(m, id, onProgress); } finally { loading = false; }
+  const cbs = new Set(onProgress ? [onProgress] : []);
+  const p = loadInner(m, id, (v, t) => cbs.forEach((f) => f(v, t)));
+  pending = { id, p, cbs };
+  try {
+    await p;
+    try { localStorage.setItem('vb_has_' + m.key, '1'); } catch { /* */ }
+  } finally { loading = false; pending = null; }
 }
 
 async function loadInner(m, id, onProgress) {
   await unload();
+  const webllm = await getLib();
   const cb = (r) => onProgress && onProgress(r.progress, r.text);
   try { localStorage.setItem('vb_running', m.key); } catch { /* */ }
   const tryLoad = async (useWorker) => {
@@ -164,8 +199,7 @@ export async function generate(messages, { maxTokens = 1024, temperature = 0.3, 
   } finally {
     busy = false;
     try { localStorage.removeItem('vb_running'); } catch { /* */ }
-    // Tự giải phóng bộ nhớ GPU sau 3 phút không dùng
-    idleTimer = setTimeout(() => { if (!busy) unload(); }, 3 * 60 * 1000);
+    armIdle();
   }
   return { text, stopped: finish === 'abort', truncated: finish === 'length' };
 }

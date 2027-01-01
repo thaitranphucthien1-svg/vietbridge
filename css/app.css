@@ -15,10 +15,14 @@ html { font-size: calc(16px * var(--fs)); }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; line-height: 1.45; -webkit-text-size-adjust: 100%; }
 svg.ic { width: 1.4em; height: 1.4em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 button, a, input, textarea { touch-action: manipulation; }
+button { transition: opacity .1s, transform .1s; }
+button:active { opacity: .7; }
+button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 textarea, input { font: inherit; color: var(--text); }
 
-#view { padding-bottom: calc(84px + var(--safe-b)); min-height: 100vh; animation: fade .22s ease; }
+#view { padding-bottom: calc(84px + var(--safe-b)); min-height: 100dvh; animation: fade .16s ease-out; }
+#view:has(.fab) { padding-bottom: calc(156px + var(--safe-b)); } /* chừa chỗ cho nút XỬ LÝ, không che nội dung */
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .page { padding: calc(12px + var(--safe-t)) 16px 16px; max-width: 860px; margin: 0 auto; }
 .page h1 { font-size: 1.55rem; margin: 6px 0 12px; }
@@ -86,7 +90,7 @@ textarea.input { width: 100%; min-height: 9.5em; max-height: 22em; resize: verti
 
 /* Tiến trình */
 .progress { height: 7px; background: var(--field); border-radius: 6px; overflow: hidden; margin-top: 10px; }
-.progress > div { height: 100%; background: var(--grad); border-radius: 6px; transition: width .25s; }
+.progress > div { height: 100%; background: var(--grad); border-radius: 6px; transform-origin: left; transition: transform .25s linear; }
 .progress.indet > div { width: 35% !important; animation: indet 1.2s infinite ease-in-out; }
 @keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 .spinner { width: 18px; height: 18px; border: 2.5px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
@@ -135,7 +139,7 @@ textarea.input { width: 100%; min-height: 9.5em; max-height: 22em; resize: verti
 
 /* Lớp phủ (lịch sử, mô hình, kiểm thử) */
 #overlay:empty { display: none; }
-#overlay { position: fixed; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto; animation: slide .22s ease; }
+#overlay { position: fixed; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto; overscroll-behavior: contain; animation: slide .18s ease-out; }
 @keyframes slide { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
 .topbar { display: flex; align-items: center; gap: 6px; padding: calc(8px + var(--safe-t)) 8px 8px; position: sticky; top: 0; background: var(--bg); z-index: 2; }
 .topbar h2 { font-size: 1.2rem; margin: 0; flex: 1; }
@@ -160,3 +164,6 @@ input[type="range"] { flex: 1; accent-color: var(--blue); }
   textarea.input { min-height: 6em; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Cỡ chữ ô nhập không dưới 16px: nhỏ hơn thì iPhone tự phóng to màn hình khi chạm vào */
+textarea, input[type="search"], .chatbar textarea, textarea.input { font-size: max(16px, 1rem); }

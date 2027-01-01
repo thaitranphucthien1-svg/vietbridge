@@ -11,6 +11,35 @@ const icon = (n) => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></s
 const view = $('#view');
 const overlay = $('#overlay');
 
+/** Chỉ thay những khối có nội dung đổi; khối người dùng đã mở/đóng thì giữ nguyên. blocks: [[khóa, html]] */
+function patch(el, blocks) {
+  const old = el._blocks && el._blocks.size && el.contains([...el._blocks.values()][0].node) ? el._blocks : new Map();
+  if (!old.size) el.textContent = '';
+  const next = new Map();
+  let at = el.firstChild;
+  for (const [key, html] of blocks) {
+    let b = old.get(key);
+    if (!b || b.html !== html) {
+      const t = document.createElement('template');
+      t.innerHTML = html.trim();
+      const node = t.content.firstElementChild;
+      if (!node) continue;
+      if (b) {
+        if (b.node.dataset.touched) { node.dataset.touched = '1'; node.classList.toggle('closed', b.node.classList.contains('closed')); }
+        if (at === b.node) at = node;
+        b.node.replaceWith(node);
+      }
+      b = { html, node };
+    }
+    next.set(key, b);
+    old.delete(key);
+    if (b.node === at) at = at.nextSibling;
+    else el.insertBefore(b.node, at);
+  }
+  for (const b of old.values()) b.node.remove();
+  el._blocks = next;
+}
+
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('show');
@@ -44,12 +73,15 @@ $('#tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
   if (b) go(b.dataset.tab);
 });
+const scrollOf = {};
 function go(tab, after) {
+  scrollOf[state.tab] = window.scrollY;
+  const same = state.tab === tab;
   state.tab = tab;
   overlay.innerHTML = '';
   renderTabbar();
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, same || after ? 0 : scrollOf[tab] || 0);
   if (after) setTimeout(after, 50);
 }
 function render() {
@@ -63,9 +95,16 @@ function render() {
 // ---------------- Trang chủ ----------------
 async function refreshModelStatus() {
   const m = E.MODELS.find((x) => x.key === S.settings.model);
+  const show = () => {
+    const el = $('#modelStatus');
+    if (el) el.innerHTML = `${icon(state.modelReady ? 'bolt' : 'download')}<span style="flex:1">${state.modelReady ? 'AI ngoại tuyến: ' + esc(m.name) : 'Chưa có mô hình AI — chạm để tải (1 lần)'}</span>${icon('chev')}`;
+  };
+  // Hiện ngay theo lần kiểm tra trước, rồi kiểm tra thật lúc máy rảnh
+  state.modelReady = !!m && E.cachedHint(m);
+  if (state.modelReady) show();
+  await new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 400)));
   state.modelReady = !!m && await E.isCached(m);
-  const el = $('#modelStatus');
-  if (el) el.innerHTML = `${icon(state.modelReady ? 'bolt' : 'download')}<span style="flex:1">${state.modelReady ? 'AI ngoại tuyến: ' + esc(m.name) : 'Chưa có mô hình AI — chạm để tải (1 lần)'}</span>${icon('chev')}`;
+  show();
 }
 function renderHome() {
   const F = [
@@ -126,7 +165,7 @@ function renderWorkspace(key) {
   </div>
   <div class="fab" id="fab"></div>`;
   const inp = $('#inp');
-  inp.addEventListener('input', () => { ws.text = inp.value; });
+  inp.addEventListener('input', () => { ws.text = inp.value; warmUp(); });
   $('#hist').onclick = openHistory;
   view.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => { ws.mode = b.dataset.mode; ws.text = inp.value; renderWorkspace(key); });
   view.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => {
@@ -140,6 +179,8 @@ function renderWorkspace(key) {
   renderInNotice(key);
   renderJob(key);
 }
+
+const warmUp = () => { const m = E.MODELS.find((x) => x.key === S.settings.model); if (m) E.warm(m); };
 
 function renderInNotice(key) {
   const ws = state.ws[key];
@@ -156,7 +197,7 @@ async function tool(key, t) {
     try {
       const s = await navigator.clipboard.readText();
       if (!s.trim()) return toast('Bộ nhớ tạm đang trống');
-      inp.value = ws.text = s; ws.notice = null; renderInNotice(key);
+      inp.value = ws.text = s; ws.notice = null; renderInNotice(key); warmUp();
     } catch { toast('Hãy chạm giữ vào ô nhập rồi chọn Dán'); inp.focus(); }
   } else if (t === 'cam') $('#fCam').click();
   else if (t === 'gal') $('#fGal').click();
@@ -185,7 +226,7 @@ async function ocr(key, files) {
 }
 async function readDoc(key, file) {
   const ws = state.ws[key];
-  ws.busy = 'Đang đọc tài liệu…'; renderInNotice(key);
+  ws.busy = 'Đang đọc tài liệu…'; renderInNotice(key); warmUp();
   try {
     const r = await IO.readDocument(file, (s) => { ws.busy = s; renderInNotice(key); });
     afterRead(key, r.text, r.notice || `Đã đọc “${file.name}”.`);
@@ -207,10 +248,14 @@ async function process(key, literal = false) {
   const inp = $('#inp');
   if (inp) { ws.text = inp.value; inp.blur(); }
   const t = ws.text.trim();
+  if (ws.starting) return;
   if (!t) return toast('Hãy nhập, dán hoặc chụp nội dung trước');
   if (ws.job?.running) return;
   const m = E.MODELS.find((x) => x.key === S.settings.model);
-  if (!(await E.isCached(m))) {
+  ws.starting = true;
+  let ready;
+  try { ready = E.isLoaded() || await E.isCached(m); } finally { ws.starting = false; }
+  if (!ready) {
     if (confirm(`Cần tải mô hình AI ${m.name} (khoảng ${m.downloadGB} GB, chỉ 1 lần, nên dùng Wi-Fi). Mở trình quản lý mô hình?`)) openModels();
     return;
   }
@@ -228,29 +273,41 @@ function renderJob(key) {
   const fab = $('#fab');
   const res = $('#result');
   if (!fab || !res) return;
-  if (!job) {
-    fab.innerHTML = `<button class="btn-main" id="go">${icon('play')}XỬ LÝ</button>`;
-    res.innerHTML = '';
-  } else {
-    if (job.running) fab.innerHTML = `<button class="btn-main stop" id="stop">${icon('stop')}DỪNG</button>`;
-    else if (job.stopped) fab.innerHTML = `<button class="btn-main" id="resume">${icon('play')}TIẾP TỤC</button><button class="btn-main ai" id="go">LÀM LẠI</button>`;
-    else fab.innerHTML = `<button class="btn-main" id="go">${icon('play')}XỬ LÝ</button>`;
-    const doc = job.doc;
-    const has = doc.key.length || doc.sections.length || doc.pairs.length;
-    const isTr = !job.isSolve && job.kind !== 'bilingual';
-    res.innerHTML =
-      ((job.running || job.stopped) ? `<div class="card"><div class="row">${icon('chip')}<b style="flex:1">${esc(job.phase)}</b></div><div class="progress ${job.progress == null ? 'indet' : ''}"><div style="width:${Math.round((job.progress || 0) * 100)}%"></div></div></div>` : '') +
-      (job.error ? `<div class="notice err">${icon('warn')}<div>${esc(job.error)}</div></div>` : '') +
-      (job.isSolve && job.expected > 1 ? `<p class="muted" style="margin:4px 2px 8px">Đã nhận diện ${job.expected} câu hỏi • ${job.kindLabel}</p>` : '') +
-      (isTr && job.finished ? `<div class="seg" style="margin-bottom:10px"><button data-lit="0" aria-pressed="${!job.literal}">Dịch tự nhiên</button><button data-lit="1" aria-pressed="${job.literal}">Dịch sát nghĩa</button></div>` : '') +
-      (has ? resultHTML(doc, !job.finished) : (job.partial ? `<div class="card" style="white-space:pre-wrap">${esc(job.partial)}</div>` : '')) +
-      (job.fromCache ? '<p class="muted" style="font-size:.8rem">Kết quả lấy từ bộ nhớ đệm vì nội dung này đã được xử lý trước đó.</p>' : '');
-    bindResult(res, doc, job.input, job.kindLabel, job.historyId);
-    res.querySelectorAll('[data-lit]').forEach((b) => b.onclick = () => process(key, b.dataset.lit === '1'));
+  // Nút chỉ dựng lại khi đổi trạng thái: nếu dựng lại liên tục thì bấm DỪNG dễ bị hụt
+  const st = job?.running ? 'run' : job?.stopped ? 'stop' : 'idle';
+  if (fab.dataset.st !== st) {
+    fab.dataset.st = st;
+    fab.innerHTML = st === 'run' ? `<button class="btn-main stop" data-do="stop">${icon('stop')}DỪNG</button>`
+      : st === 'stop' ? `<button class="btn-main" data-do="resume">${icon('play')}TIẾP TỤC</button><button class="btn-main ai" data-do="go" id="go">LÀM LẠI</button>`
+        : `<button class="btn-main" data-do="go" id="go">${icon('play')}XỬ LÝ</button>`;
+    fab.onclick = (e) => {
+      const d = e.target.closest('[data-do]')?.dataset.do;
+      if (d === 'go') process(key);
+      else if (d === 'stop') { stop(); e.target.closest('[data-do]').style.opacity = '.6'; }
+      else if (d === 'resume') resume(ws.job);
+    };
   }
-  $('#go') && ($('#go').onclick = () => process(key));
-  $('#stop') && ($('#stop').onclick = () => stop());
-  $('#resume') && ($('#resume').onclick = () => resume(job));
+  if (!job) return patch(res, []);
+  const doc = job.doc;
+  const isTr = !job.isSolve && job.kind !== 'bilingual';
+  const showProg = job.running || job.stopped;
+  const blocks = [];
+  if (showProg) blocks.push(['prog', `<div class="card"><div class="row">${icon('chip')}<b style="flex:1" class="ph"></b></div><div class="progress"><div></div></div></div>`]);
+  if (job.error) blocks.push(['err', `<div class="notice err">${icon('warn')}<div>${esc(job.error)}</div></div>`]);
+  if (job.isSolve && job.expected > 1) blocks.push(['count', `<p class="muted" style="margin:4px 2px 8px">Đã nhận diện ${job.expected} câu hỏi • ${job.kindLabel}</p>`]);
+  if (isTr && job.finished) blocks.push(['lit', `<div class="seg" style="margin-bottom:10px"><button data-lit="0" aria-pressed="${!job.literal}">Dịch tự nhiên</button><button data-lit="1" aria-pressed="${job.literal}">Dịch sát nghĩa</button></div>`]);
+  if (doc.key.length || doc.sections.length || doc.pairs.length) blocks.push(...resultBlocks(doc, !job.finished));
+  else if (job.partial) blocks.push(['raw', `<div class="card" style="white-space:pre-wrap">${esc(job.partial)}</div>`]);
+  if (job.fromCache) blocks.push(['cache', '<p class="muted" style="font-size:.8rem">Kết quả lấy từ bộ nhớ đệm vì nội dung này đã được xử lý trước đó.</p>']);
+  patch(res, blocks);
+  if (showProg) {
+    // Cập nhật tại chỗ để thanh tiến trình trượt liền mạch
+    const ph = $('.ph', res), bar = $('.progress', res);
+    if (ph.textContent !== job.phase) ph.textContent = job.phase;
+    bar.classList.toggle('indet', job.progress == null);
+    bar.firstElementChild.style.transform = job.progress == null ? '' : `scaleX(${Math.min(1, job.progress || 0)})`;
+  }
+  bindResult(res, doc, job.input, job.kindLabel, job.historyId, (lit) => process(key, lit));
 }
 
 // ---------------- Thẻ kết quả ----------------
@@ -267,21 +324,22 @@ function secHTML(title, ic, color, body, { copyId, tint, closed } = {}) {
     <div class="sb">${body}</div></div>`;
 }
 
-function resultHTML(doc, streaming) {
+function resultBlocks(doc, streaming) {
   const out = [];
   const copies = [];
   const addCopy = (t) => { copies.push(t); return copies.length - 1; };
   if (doc.key.length) {
     const single = doc.key.length === 1;
-    out.push(`<div class="answer"><div class="head">${icon('check')}<span class="sp">${single ? 'ĐÁP ÁN' : `BẢNG ĐÁP ÁN (${doc.key.length} câu)`}</span><button class="icon-btn" data-act="copyKey" aria-label="Sao chép đáp án" style="color:#fff">${icon('copy')}</button></div>
-      ${single ? `<div class="big">${esc(doc.key[0].answer)}</div>` : `<div class="keys">${doc.key.map((k) => `<span class="${k.corrected ? 'fix' : ''}">${esc(k.number)}. ${esc(shortAns(k.answer))}</span>`).join('')}</div>`}</div>`);
+    out.push(['key', `<div class="answer"><div class="head">${icon('check')}<span class="sp">${single ? 'ĐÁP ÁN' : `BẢNG ĐÁP ÁN (${doc.key.length} câu)`}</span><button class="icon-btn" data-act="copyKey" aria-label="Sao chép đáp án" style="color:#fff">${icon('copy')}</button></div>
+      ${single ? `<div class="big">${esc(doc.key[0].answer)}</div>` : `<div class="keys">${doc.key.map((k) => `<span class="${k.corrected ? 'fix' : ''}">${esc(k.number)}. ${esc(shortAns(k.answer))}</span>`).join('')}</div>`}</div>`]);
   }
   if (doc.pairs.length) {
-    out.push(secHTML(`Dịch song ngữ (${doc.pairs.length} câu)`, 'doc', '#2563EB',
+    out.push(['pairs', secHTML(`Dịch song ngữ (${doc.pairs.length} câu)`, 'doc', '#2563EB',
       doc.pairs.map((p, i) => `<div class="pair"><div style="flex:1"><div class="o">${esc(p[0])}</div><div class="tr">${esc(p[1])}</div></div><button class="icon-btn" data-say="${i}" aria-label="Nghe câu tiếng Anh">${icon('sound')}</button></div>`).join(''),
-      { copyId: addCopy(doc.pairs.map((p) => p[0] + '\n' + p[1]).join('\n\n')) }));
+      { copyId: addCopy(doc.pairs.map((p) => p[0] + '\n' + p[1]).join('\n\n')) })]);
   }
-  const qs = doc.sections.filter((s) => s.kind === 'question');
+  // Theo số câu của đề (không theo số thẻ đã hiện) để thẻ không tự đóng lại giữa chừng
+  const many = Math.max(doc.key.length, doc.sections.filter((s) => s.kind === 'question').length) > 1;
   for (const s of doc.sections) {
     if (s.kind === 'answerKey') continue;
     if (s.kind === 'question') {
@@ -289,18 +347,18 @@ function resultHTML(doc, streaming) {
       const body = (s.note ? `<div class="notice" style="margin:0 0 8px">${icon('warn')}<div>${esc(s.note)}</div></div>` : '') +
         (s.body ? `<div>${esc(s.body)}</div>` : '') +
         s.fields.filter((f) => f.label !== 'ĐÁP ÁN' && f.text).map((f) => `<div class="field"><span class="fi">${icon((NICE[f.label] || [0, 'doc'])[1])}</span><div><b>${esc((NICE[f.label] || [f.label])[0])}</b>${esc(f.text.replace(/\*\*/g, ''))}</div></div>`).join('');
-      out.push(`<div class="card sec ${qs.length > 1 ? 'closed' : ''}"><button class="sh" data-toggle><span style="flex:1"><b style="color:var(--blue)">${esc(s.title.toUpperCase())}</b>${ans ? `<div class="q-ans">${esc(ans)}</div>` : ''}</span><span class="chev">${icon('chev')}</span></button><div class="sb">${body}</div></div>`);
+      out.push(['q' + s.title, `<div class="card sec ${many ? 'closed' : ''}"><button class="sh" data-toggle><span style="flex:1"><b style="color:var(--blue)">${esc(s.title.toUpperCase())}</b>${ans ? `<div class="q-ans">${esc(ans)}</div>` : ''}</span><span class="chev">${icon('chev')}</span></button><div class="sb">${body}</div></div>`]);
       continue;
     }
     if (!s.body) continue;
     const [t, ic, c] = SEC[s.kind] || SEC.other;
-    out.push(secHTML(t || s.title, ic, c, esc(s.body.replace(/\*\*/g, '')),
-      { copyId: ['translation', 'vocab', 'grammar', 'other'].includes(s.kind) ? addCopy(s.body) : null, tint: s.kind === 'notes', closed: s.kind === 'corrections' }));
+    out.push(['s' + s.kind + s.title, secHTML(t || s.title, ic, c, esc(s.body.replace(/\*\*/g, '')),
+      { copyId: ['translation', 'vocab', 'grammar', 'other'].includes(s.kind) ? addCopy(s.body) : null, tint: s.kind === 'notes', closed: s.kind === 'corrections' })]);
   }
-  for (const w of doc.warnings) out.push(secHTML('Lưu ý', 'warn', '#F59E0B', esc(w), { tint: true }));
+  doc.warnings.forEach((w, i) => out.push(['w' + i, secHTML('Lưu ý', 'warn', '#F59E0B', esc(w), { tint: true })]));
   if (!streaming && out.length) {
     const tr = L.translationText(doc);
-    out.push(`<div class="card actions">
+    out.push(['actions', `<div class="card actions">
       ${doc.key.length ? `<button class="act" data-act="copyKey">${icon('check')}Chép đáp án</button>` : ''}
       ${tr ? `<button class="act" data-act="copyTr">${icon('translate')}Chép bản dịch</button>` : ''}
       <button class="act" data-act="copyAll">${icon('copy')}Chép tất cả</button>
@@ -310,19 +368,21 @@ function resultHTML(doc, streaming) {
       <button class="act" data-act="pdf">${icon('pdf')}Xuất PDF</button>
       <button class="act" data-act="share">${icon('share')}Chia sẻ</button>
       <button class="act" data-act="fav">${icon('star')}Yêu thích</button>
-      <button class="act" data-act="ask">${icon('spark')}Hỏi AI về bài này</button></div>`);
+      <button class="act" data-act="ask">${icon('spark')}Hỏi AI về bài này</button></div>`]);
   }
-  resultHTML._copies = copies;
-  return out.join('');
+  resultBlocks._copies = copies;
+  return out;
 }
 
-function bindResult(root, doc, input, title, historyId) {
-  const copies = resultHTML._copies || [];
+function bindResult(root, doc, input, title, historyId, onLit) {
+  const copies = resultBlocks._copies || [];
   root.onclick = async (e) => {
+    const lit = e.target.closest('[data-lit]');
+    if (lit) return onLit && onLit(lit.dataset.lit === '1');
     const cp = e.target.closest('[data-copy]');
     if (cp) { e.stopPropagation(); return copy(copies[+cp.dataset.copy], 'nội dung'); }
     const tg = e.target.closest('[data-toggle]');
-    if (tg && !e.target.closest('[data-act]')) return tg.parentElement.classList.toggle('closed');
+    if (tg && !e.target.closest('[data-act]')) { tg.parentElement.dataset.touched = '1'; return tg.parentElement.classList.toggle('closed'); }
     const say = e.target.closest('[data-say]');
     if (say) { const p = doc.pairs[+say.dataset.say]; const en = L.detectLang(p[0]) === 'vi' ? p[1] : p[0]; const er = IO.speak(en, true); if (er) toast(er); return; }
     const a = e.target.closest('[data-act]');
@@ -361,8 +421,21 @@ function renderChat() {
   $('#dropCtx') && ($('#dropCtx').onclick = () => { c.ctx = null; renderChat(); });
   $('#send').onclick = () => c.busy ? E.stop() : ask($('#q').value);
   $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask($('#q').value); } });
+  $('#q').addEventListener('focus', warmUp);
   renderMsgs();
 }
+/** Trong lúc AI viết: chỉ thay chữ của câu trả lời cuối, và chỉ cuộn theo nếu đang ở gần cuối trang. */
+function streamMsg() {
+  const c = state.chat, el = $('#msgs')?.lastElementChild;
+  const m = c.msgs[c.msgs.length - 1];
+  if (!c.busy || state.tab !== 'chat' || !el || !m?.t) return;
+  const near = window.innerHeight + window.scrollY > document.body.scrollHeight - 140;
+  if (el.dataset.live) el.textContent = m.t;
+  else { el.dataset.live = '1'; el.textContent = m.t; }
+  if (near) window.scrollTo(0, document.body.scrollHeight);
+}
+let chatFrame = 0;
+const streamSoon = () => { if (!chatFrame) chatFrame = setTimeout(() => { chatFrame = 0; requestAnimationFrame(streamMsg); }, 60); };
 function renderMsgs() {
   const c = state.chat, el = $('#msgs');
   if (!el) return;
@@ -377,6 +450,7 @@ function renderMsgs() {
     el.querySelectorAll('[data-mc]').forEach((b) => b.onclick = () => copy(c.msgs[+b.dataset.mc].t, 'câu trả lời'));
     el.querySelectorAll('[data-ms]').forEach((b) => b.onclick = () => { const t = c.msgs[+b.dataset.ms].t; const er = IO.speak(t, L.detectLang(t) === 'en'); if (er) toast(er); });
   }
+  if (state.tab !== 'chat') return;
   const s = $('#send');
   if (s) { s.className = c.busy ? 'stop' : ''; s.innerHTML = icon(c.busy ? 'stop' : 'send'); }
   window.scrollTo(0, document.body.scrollHeight);
@@ -393,7 +467,7 @@ async function ask(q) {
   const reply = c.msgs[c.msgs.length - 1];
   try {
     const m = E.MODELS.find((x) => x.key === S.settings.model);
-    if (!(await E.isCached(m))) throw new Error('Chưa tải mô hình AI. Vào Cá nhân → Quản lý mô hình AI.');
+    if (!E.isLoaded() && !(await E.isCached(m))) throw new Error('Chưa tải mô hình AI. Vào Cá nhân → Quản lý mô hình AI.');
     const g = await E.gpuInfo(); if (!g.ok) throw new Error(g.reason);
     await E.load(m, (p) => { c.phase = `Đang nạp mô hình… ${Math.round(p * 100)}%`; renderMsgs(); });
     const budget = (E.CTX - 1000) * 2.6;
@@ -408,7 +482,7 @@ async function ask(q) {
     }
     msgs.push(...turns, { role: 'user', content: q });
     c.phase = null;
-    const r = await E.generate(msgs, { maxTokens: 900, temperature: 0.5, onText: (t) => { reply.t = L.stripThink(t); renderMsgs(); } });
+    const r = await E.generate(msgs, { maxTokens: 900, temperature: 0.5, onText: (t) => { reply.t = L.stripThink(t); streamSoon(); } });
     reply.t = L.stripThink(r.text).trim() + (r.stopped ? '\n[đã dừng]' : '');
   } catch (e) {
     reply.t = 'Lỗi: ' + e.message;
@@ -513,30 +587,63 @@ async function openModels() {
 }
 
 async function openHistory() {
-  let fav = false;
-  const body = openOverlay('Lịch sử', `<input type="search" id="hq" placeholder="Tìm trong lịch sử…" aria-label="Tìm trong lịch sử">
+  let fav = false, run = 0, last = null, timer = null;
+  openOverlay('Lịch sử', `<input type="search" id="hq" placeholder="Tìm trong lịch sử…" aria-label="Tìm trong lịch sử">
     <div class="row" style="margin:10px 0"><button class="chip" id="hfav" aria-pressed="false">${icon('star')}Chỉ bài yêu thích</button><span style="flex:1"></span><button class="btn danger" id="hclr">${icon('trash')}Xóa tất cả</button></div>
-    <div class="card" style="padding:0" id="hlist"></div>`);
-  const load = async () => {
-    const items = await S.listHistory($('#hq').value, fav);
-    $('#hlist').innerHTML = items.length ? items.map((h) => `<div class="list-item"><button class="grow" style="text-align:left" data-open="${h.id}"><div class="title">${esc(h.title)}</div><div class="muted" style="font-size:.8rem">${esc(h.mode)} • ${new Date(h.created).toLocaleString('vi-VN')}</div></button>
-      <button class="icon-btn" data-fav="${h.id}" aria-label="Yêu thích" style="color:${h.favorite ? 'var(--orange)' : 'var(--muted)'}">${icon('star')}</button><button class="icon-btn" data-del="${h.id}" aria-label="Xóa">${icon('trash')}</button></div>`).join('')
-      : '<p class="muted" style="padding:16px;margin:0">Chưa có mục nào</p>';
-    $('#hlist').querySelectorAll('[data-open]').forEach((b) => b.onclick = () => openHistoryItem(+b.dataset.open));
-    $('#hlist').querySelectorAll('[data-fav]').forEach((b) => b.onclick = async () => { const h = await S.getHistory(+b.dataset.fav); await S.setFavorite(h.id, !h.favorite); load(); });
-    $('#hlist').querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => { await S.deleteHistory(+b.dataset.del); load(); });
+    <div class="card" style="padding:0" id="hlist"></div><div id="hmore" style="height:1px"></div>`);
+  const list = $('#hlist'), q = $('#hq'), end = $('#hmore');
+  const row = (h) => `<div class="list-item" data-row="${h.id}"><button class="grow" style="text-align:left" data-open="${h.id}"><div class="title">${esc(h.title)}</div><div class="muted" style="font-size:.8rem">${esc(h.mode)} • ${new Date(h.created).toLocaleString('vi-VN')}</div></button>
+      <button class="icon-btn" data-fav="${h.id}" aria-label="Yêu thích" aria-pressed="${!!h.favorite}" style="color:${h.favorite ? 'var(--orange)' : 'var(--muted)'}">${icon('star')}</button><button class="icon-btn" data-del="${h.id}" aria-label="Xóa">${icon('trash')}</button></div>`;
+  let more = false, busy = false, index = null;
+  const getIndex = () => (index ??= S.buildIndex(() => list.isConnected));
+  const find = async (from) => {
+    const t = q.value.trim().toLowerCase();
+    if (!t && !fav) return S.pageHistory({ after: from });
+    const hit = [];
+    for (const h of await getIndex()) {
+      if ((from != null && h.id >= from) || (fav && !h.favorite) || (t && !h.text.includes(t))) continue;
+      if (hit.length === 30) return { items: hit, more: true };
+      hit.push(h);
+    }
+    return { items: hit, more: false };
   };
-  $('#hq').oninput = load;
-  $('#hfav').onclick = () => { fav = !fav; $('#hfav').setAttribute('aria-pressed', fav); load(); };
-  $('#hclr').onclick = async () => { if (confirm('Xóa toàn bộ lịch sử, yêu thích và bộ nhớ đệm?')) { await S.clearAll(); load(); } };
-  load();
+  // Mỗi lần chỉ đọc 30 bài; kéo gần cuối thì đọc tiếp. Kết quả của lần gõ cũ bị bỏ.
+  const load = async (fresh) => {
+    if (!fresh && (busy || !more)) return;
+    const id = fresh ? ++run : run;
+    busy = true;
+    const r = await find(fresh ? null : last);
+    if (id !== run || !list.isConnected) return;
+    busy = false; more = r.more;
+    if (r.items.length) last = r.items[r.items.length - 1].id;
+    const html = r.items.map(row).join('');
+    if (fresh) list.innerHTML = html || '<p class="muted" style="padding:16px;margin:0">Chưa có mục nào</p>';
+    else list.insertAdjacentHTML('beforeend', html);
+    if (more && end.getBoundingClientRect().top < innerHeight + 600) load(false);
+  };
+  new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(false); }, { root: overlay, rootMargin: '600px' }).observe(end);
+  list.onclick = async (e) => {
+    const o = e.target.closest('[data-open]'), f = e.target.closest('[data-fav]'), d = e.target.closest('[data-del]');
+    if (o) return openHistoryItem(+o.dataset.open);
+    if (f) {
+      const v = f.getAttribute('aria-pressed') !== 'true';
+      await S.setFavorite(+f.dataset.fav, v);
+      if (index) (await index).filter((h) => h.id === +f.dataset.fav).forEach((h) => { h.favorite = v; });
+      f.setAttribute('aria-pressed', v); f.style.color = v ? 'var(--orange)' : 'var(--muted)';
+    } else if (d) { await S.deleteHistory(+d.dataset.del); if (index) { const id = +d.dataset.del; index = index.then((a) => a.filter((h) => h.id !== id)); } d.closest('[data-row]').remove(); }
+  };
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => load(true), 80); };
+  $('#hfav').onclick = () => { fav = !fav; $('#hfav').setAttribute('aria-pressed', fav); load(true); };
+  $('#hclr').onclick = async () => { if (confirm('Xóa toàn bộ lịch sử, yêu thích và bộ nhớ đệm?')) { await S.clearAll(); index = null; load(true); } };
+  load(true).then(() => setTimeout(() => list.isConnected && getIndex(), 400));
 }
 
 async function openHistoryItem(id) {
   const h = await S.getHistory(id);
-  const doc = L.parseResult(h.output, h.verify);
+  const doc = L.parseFor(h.input, h.output, h.verify);
   const body = openOverlay(h.mode, `<div class="card sec closed"><button class="sh" data-toggle><span class="t">Nội dung gốc</span><span class="chev">${icon('chev')}</span></button><div class="sb">${esc(h.input)}</div></div>
-    <div id="hres">${resultHTML(doc, false)}</div>`, openHistory);
+    <div id="hres"></div>`, openHistory);
+  patch($('#hres'), resultBlocks(doc, false));
   body.querySelector('[data-toggle]').onclick = (e) => e.currentTarget.parentElement.classList.toggle('closed');
   bindResult($('#hres'), doc, h.input, h.mode, h.id);
 }

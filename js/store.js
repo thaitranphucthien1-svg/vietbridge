@@ -29,12 +29,38 @@ export async function addHistory(mode, input, output, verify) {
   const title = first.length > 90 ? first.slice(0, 90) + '…' : first;
   return tx('history', 'readwrite', (s) => s.add({ created: Date.now(), mode, title, input, output, verify: verify || null, favorite: false }));
 }
-export async function listHistory(query = '', favOnly = false) {
-  const all = await tx('history', 'readonly', (s) => s.getAll());
-  const q = query.trim().toLowerCase();
-  return all
-    .filter((h) => (!favOnly || h.favorite) && (!q || h.input.toLowerCase().includes(q) || h.output.toLowerCase().includes(q)))
-    .sort((a, b) => b.created - a.created);
+/** Mục lục tìm kiếm trong bộ nhớ, mới nhất trước. Đọc từng lô 200 bài, nghỉ giữa các lô để màn hình không khựng. */
+export async function buildIndex(alive = () => true) {
+  const d = await db();
+  const out = [];
+  let hi = Infinity;
+  for (;;) {
+    const top = await new Promise((res, rej) => {
+      const r = d.transaction('history', 'readonly').objectStore('history').openKeyCursor(hi === Infinity ? null : IDBKeyRange.upperBound(hi, true), 'prev');
+      r.onsuccess = () => res(r.result ? r.result.key : null); r.onerror = () => rej(r.error);
+    });
+    if (top == null || !alive()) return out;
+    const part = await tx('history', 'readonly', (s) => s.getAll(IDBKeyRange.bound(top - 199, top)));
+    for (const h of part.reverse()) out.push({ id: h.id, title: h.title, mode: h.mode, created: h.created, favorite: h.favorite, text: (h.input + '\n' + h.output).toLowerCase() });
+    hi = top - 199;
+    await new Promise((r) => setTimeout(r));
+  }
+}
+/** Đọc từng trang 30 bài, mới nhất trước. after: id cuối của trang trước. */
+export async function pageHistory({ after = null, limit = 30 } = {}) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const items = [];
+    const r = d.transaction('history', 'readonly').objectStore('history').openCursor(after == null ? null : IDBKeyRange.upperBound(after, true), 'prev');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const c = r.result;
+      if (!c || items.length === limit) return res({ items, more: !!c });
+      const { id, title, mode, created, favorite } = c.value;
+      items.push({ id, title, mode, created, favorite });
+      c.continue();
+    };
+  });
 }
 export async function getHistory(id) { return tx('history', 'readonly', (s) => s.get(id)); }
 export async function setFavorite(id, v) {
@@ -49,8 +75,9 @@ export async function clearAll() {
 export const cacheGet = (k) => tx('cache', 'readonly', (s) => s.get(k));
 export async function cachePut(k, output, verify) {
   await tx('cache', 'readwrite', (s) => s.put({ k, output, verify: verify || null, created: Date.now() }));
-  const all = await tx('cache', 'readonly', (s) => s.getAll());
-  if (all.length > 300) {
+  // Chỉ dọn khi dư nhiều, để không phải đọc cả kho sau mỗi lần xử lý
+  if (await tx('cache', 'readonly', (s) => s.count()) > 350) {
+    const all = await tx('cache', 'readonly', (s) => s.getAll());
     const old = all.sort((a, b) => a.created - b.created).slice(0, all.length - 300);
     await tx('cache', 'readwrite', (s) => old.forEach((o) => s.delete(o.k)));
   }
