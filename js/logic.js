@@ -1,4 +1,4 @@
-// VietBridge AI (web) — phân tích đề, lời nhắc, tách kết quả. Không phụ thuộc giao diện.
+// Phúc Thiện AI (web) — phân tích đề, lời nhắc, tách kết quả. Không phụ thuộc giao diện.
 
 // ---------------- Phân tích văn bản ----------------
 const VI_CHARS = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/gi;

@@ -7,10 +7,17 @@ export const MODELS = [
   { key: 'qwen3-0.6b', name: 'Qwen3 0.6B', f16: 'Qwen3-0.6B-q4f16_1-MLC', f32: 'Qwen3-0.6B-q4f32_1-MLC', downloadGB: 0.35, vramGB: 1.4,
     note: 'Rất nhẹ, nhanh. Chỉ hợp dịch câu ngắn; giải bài kém chính xác.' },
   { key: 'qwen3-1.7b', name: 'Qwen3 1.7B', f16: 'Qwen3-1.7B-q4f16_1-MLC', f32: 'Qwen3-1.7B-q4f32_1-MLC', downloadGB: 1.0, vramGB: 2.0,
-    note: 'Khuyên dùng cho iPhone 6 GB RAM (14 Pro/Pro Max, 15…). Dịch tốt, giải bài cơ bản – trung bình.' },
+    note: 'Hợp với iPhone RAM 6 GB (14 Pro, 14 Pro Max, 15…). Dịch tốt, giải bài cơ bản – trung bình.' },
   { key: 'qwen3-4b', name: 'Qwen3 4B', f16: 'Qwen3-4B-q4f16_1-MLC', f32: 'Qwen3-4B-q4f32_1-MLC', downloadGB: 2.3, vramGB: 3.4,
-    note: 'Chính xác hơn nhưng cần nhiều bộ nhớ. Trên iPhone 6 GB có thể bị Safari đóng trang — chỉ nên thử trên máy 8 GB.' },
+    note: 'Giải đúng nhiều hơn rõ rệt nhưng cần nhiều bộ nhớ. Dành cho iPhone RAM 8 GB trở lên; máy 6 GB như 14 Pro Max dễ bị Safari đóng app. Nếu app tự đóng, hãy dùng Qwen3 1.7B.' },
 ];
+
+/** Safari không cho biết RAM, nên đoán theo cỡ màn hình: 402×874, 420×912, 440×956 chỉ có từ iPhone 16 Pro trở đi (RAM từ 8 GB). */
+export const bigPhone = (() => {
+  if (typeof screen === 'undefined' || !/iPhone/.test(navigator.userAgent)) return false;
+  return Math.min(screen.width, screen.height) >= 402 && [874, 912, 956].includes(Math.max(screen.width, screen.height));
+})();
+export const recommended = bigPhone ? 'qwen3-4b' : 'qwen3-1.7b';
 
 let engine = null;
 let worker = null;
