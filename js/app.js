@@ -544,7 +544,7 @@ async function openModels() {
     cards.push(`<div class="card" style="${active ? 'border:2px solid var(--green)' : ''}">
       <div class="row"><span class="tile sm" style="background:var(--grad-ai)">${icon('chip')}</span><div style="flex:1"><b>${m.name}</b><div class="muted" style="font-size:.82rem">Tải ~${m.downloadGB} GB • cần ~${m.vramGB} GB bộ nhớ đồ họa</div></div></div>
       <p style="margin:8px 0">${m.note}</p>
-      <div>${m.key === 'qwen3-1.7b' ? '<span class="tag ok">Đề xuất cho iPhone</span>' : ''}${active ? '<span class="tag ok">Đang chọn</span>' : ''}${cached ? '<span class="tag">Đã tải</span>' : ''}${m.key === 'qwen3-4b' ? '<span class="tag warn">Thử nghiệm</span>' : ''}</div>
+      <div>${m.key === E.recommended ? '<span class="tag ok">Nên dùng cho máy này</span>' : ''}${active ? '<span class="tag ok">Đang chọn</span>' : ''}${cached ? '<span class="tag">Đã tải</span>' : ''}${m.key === 'qwen3-4b' ? `<span class="tag warn">${E.bigPhone ? 'Thử nghiệm' : 'Cần máy RAM 8 GB'}</span>` : ''}</div>
       <div data-prog="${m.key}"></div>
       <div class="actions" style="margin-top:10px">
         ${cached ? '' : `<button class="btn" data-dl="${m.key}">${icon('download')}Tải về (~${m.downloadGB} GB)</button>`}
